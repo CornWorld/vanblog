@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// orig-backup-to-zip.mjs — 原版 mereithhh/van-blog 备份 → 本仓导入 ZIP。
+// orig-backup-to-zip.mjs — 原版 mereithhh/vanblog 备份 → 本仓导入 ZIP。
 //
 // 输入:
 //   1. 原版后台「数据备份」下载的 JSON(结构: {articles,tags,meta,drafts,

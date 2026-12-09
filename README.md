@@ -24,7 +24,7 @@
 
 ---
 
-Vanblog 原版由 [Mereithhh](https://github.com/Mereithhh) 开发，因个人原因停止维护，但用户与社区仍在。本项目用三方积极维护的框架（PocketBase + Astro + Caddy）重写原版：保留一体化的使用体验，替换掉无人维护的基础组件。
+Vanblog 原版由 [Mereithhh](https://github.com/Mereithhh) 开发。本项目是社区重构版：保留原版的使用体验和前台外观，底座换成 PocketBase + Astro + Caddy。
 
 - **All in One**：一个容器搞定 数据库 + API + 前台 + 后台 + HTTPS + 评论，数据全在自己手里（SQLite）。
 - **高性能**：Astro SSR + 增量缓存，个人博客体量下秒开。
@@ -38,7 +38,7 @@ Vanblog 原版由 [Mereithhh](https://github.com/Mereithhh) 开发，因个人�
 - 图床：本地或 S3 兼容对象存储（AWS S3 / Cloudflare R2 / 阿里云 OSS / MinIO…）
 - 评论：内置 Artalk（同源，可选外部容器）
 - 主题：后台切换 + 实时预览；运行时新增主题自动识别
-- Pack 扩展：收藏、说说/动态、访客统计、Live2D 看板娘…
+- Pack 扩展：收藏、说说/动态、当前在线、Live2D 看板娘…
 - 安全：pb 只绑内网、Caddy 统一路由、TLS 按域名白名单签发、HTTP_ONLY 外置反代模式
 - 部署：一键脚本 / docker compose / 多架构镜像（amd64 + arm64）
 

@@ -4,11 +4,10 @@
 
 ## 快速开始（本地开发）
 
-推荐使用 dev 镜像（含全部工具链 + 内置 agent）：
+推荐使用 dev 容器（含全部工具链 + 内置 agent），一条命令构建并启动：
 
 ```bash
-docker build --target dev -t vanblog:dev .
-./scripts/dev/dev-up.sh        # 启动 dev 容器（PocketBase :8090 / Astro :4321 / Caddy :80/:443）
+./scripts/dev/dev-up.sh   # 自己构建 dev 镜像；会清掉旧的 dev 容器和数据卷；宿主端口默认 8080
 ```
 
 也可以本地直接开发（`pnpm` + `go`）：
@@ -47,11 +46,7 @@ test(migration): 补导入回环测试
 
 ## 禁区（不要改）
 
-- `app/src/pages/admin/**`、`app/src/pages/api/**` — 控制面板 / API 端点
-- `app/src/lib/**`、`app/src/loaders/**`、`app/src/live.config.*`、`app/src/middleware.*` — 平台基础设施
-- `vault/pb_migrations/*.go` — 已锁定的 schema 迁移
-- `sdk/src/` 公开 API 签名（S0 契约，破坏需 major 版本）
-- `themes/<name>/src/base-overrides/{pages/admin,pages/api,lib,loaders}/**`
+路径清单和原因以 `AGENTS.md`「禁区（不要改）」为准，这里不重复抄一份。
 
 ## 主题 / Pack 开发
 
@@ -60,7 +55,7 @@ test(migration): 补导入回环测试
 
 ## PR 流程
 
-1. 从 `main` 切分支。
+1. 从 `main-go`（默认分支）切分支。
 2. 提交信息遵循规范；一个 PR 聚焦一件事。
 3. 跑测试：`cd vault && go test ./...` + `pnpm --filter vanblog-app build`。
 4. 若涉及 docs，跑 `node scripts/check/doc-dup-check.mjs`。

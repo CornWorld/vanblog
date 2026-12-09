@@ -3,7 +3,7 @@
 # 两条路径,任选其一:
 #
 # 1. 一键脚本(推荐新手):
-#      curl -L https://raw.githubusercontent.com/cornworld/vanblog/main/vanblog.sh | bash
+#      curl -L https://raw.githubusercontent.com/cornworld/vanblog/main-go/vanblog.sh | bash
 #    脚本会自动生成 docker-compose.yml 并启动。
 #
 # 2. 手动编辑本文件:
@@ -26,7 +26,8 @@
 
 services:
   vanblog:
-    # 选择 prod(不含 Artalk) 或 prod-artalk(含 Artalk 能力，默认仍关闭):
+    # 镜像 tag: prod(不含 Artalk)。含内置 Artalk 的 prod-artalk 目前 CI 不发布,
+    # 要用下面注释里的本地构建(target 换成 prod-artalk):
     image: ghcr.io/cornworld/vanblog:${VANBLOG_IMAGE_TAG:-prod}
     # 本地构建: build: { context: ., target: prod }
     restart: unless-stopped

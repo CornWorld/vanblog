@@ -3,12 +3,12 @@
 > 完整逐版本记录见 [GitHub Releases](https://github.com/CornWorld/vanblog/releases)（release.yml 自动生成）。
 > 本文件记录重构以来（`v0.54.0-corn` fork 分支）的主要变化，按 Keep a Changelog 格式。
 
-本 fork 承袭 [mereithhh/vanblog](https://github.com/Mereithhh/vanblog)（GPL-3.0，原版已停止维护），用 **PocketBase + Astro + Caddy** 整体重构，替换无人维护的 Next.js + MongoDB 基础组件。
+本 fork 承袭 [mereithhh/vanblog](https://github.com/Mereithhh/vanblog)（GPL-3.0），用 **PocketBase + Astro + Caddy** 整体重构，替换 Next.js + MongoDB 基础组件。
 
 ## [Unreleased]
 
-- 文档与生态治理：质量审查 agent（`#agent_doc-reviewer`）、重复内容标准（`docs/quality/doc-standard.md`）、检测脚本（`scripts/doc-dup-check.mjs`）、去 AI 味写作 skill（`.agents/skills/de-ai-write`）、用户文档分层（reference / guide / faq）、README 门面、LICENSE、SECURITY、Issue 模板、CONTRIBUTING。
-- Demo 站：`vanblog.corn.im` 线上演示（后台 demo/demo1234），部署指南 `docs/guide/demo.md` + 初始化脚本 `scripts/demo-setup.sh`。
+- 文档与生态治理：质量审查 agent（`#agent_doc-reviewer`）、重复内容标准（`docs/quality/doc-standard.md`）、检测脚本（`scripts/check/doc-dup-check.mjs`）、去 AI 味写作 skill（`.agents/skills/de-ai-write`）、用户文档分层（reference / guide / faq）、README 门面、LICENSE、SECURITY、Issue 模板、CONTRIBUTING。
+- Demo 站：`vanblog.corn.im` 线上演示（后台 demo/demo1234），部署指南 `docs/guide/demo.md` + 初始化脚本 `scripts/ops/demo-setup.sh`。
 
 ## [0.54.0-corn.x] — 2026-06 起（重构主线）
 
@@ -27,12 +27,12 @@
 ### Pack 生态
 
 - Pack 可插拔扩展：`pack.json` + `pages/` + `hooks/` + `migrations/*.js` 自声明集合。
-- 内置 Pack：bookmarks / moments / visits / live2d-companion。
+- 内置 Pack：bookmarks / moments / online / live2d-companion。
 - CLI：`vanblog.sh pack list|status|plan|inspect|add`、`pack theme install|remove|list`。
 
 ### 评论
 
-- Artalk 集成：内置 sidecar（`VANBLOG_ARTALK_ENABLED`）或外部容器（`VANBLOG_ARTALK_UPSTREAM`）。
+- Artalk 集成：内置 sidecar（在 `/setup` 向导里启用，由 `site.commentsProvider` 驱动，需 `prod-artalk` 镜像）或外部容器（`VANBLOG_ARTALK_UPSTREAM`）。
 - 评论 provider 收敛为 Artalk（移除 waline/giscus）。
 
 ### 媒体 / 图床
