@@ -1,4 +1,5 @@
 node_modules/
 dist/
 .astro/
-src/content/docs/   # 构建时由 docs/.site/setup.sh（prebuild/predev）从 ../docs 镜像
+# 构建时由 docs/.site/setup.sh(prebuild/predev)从 ../docs 镜像,不入库
+src/content/docs/
