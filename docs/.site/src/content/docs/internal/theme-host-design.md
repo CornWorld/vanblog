@@ -4,10 +4,11 @@ title: Theme Host 设计文档
 
 # Theme Host 设计文档
 
-> **⚠️ 命名变更（2026-08）**：本模块已从「dispatcher」改名为 **theme host**（`app/src/theme-host/index.mjs`，健康端点 `/__theme_host_health`）。它本质是托管多 theme handler 的轻量请求路由宿主，不是重型编排器。本文档（原 `theme-dispatcher-design.md`）作为设计历史保留。
-
-> **状态**：**已实现**（2026-08）。核心模型落地：单进程 theme host 动态 import 主题 handler + 按 `site.activeTheme` 热切换。**静态服务已按设计演进为 Caddy file_server**（见 `vault/internal/caddy/static_routes.go`，不再是 theme host sirv）；admin 额外抽离为独立 SSR（`app/`，见 `docs/theme-concepts.md`）。本文档作为设计历史保留。
-> **前置阅读**：[`theme-concepts.md`](../internal/theme-concepts.md)、[`theme-implementer-guide.md`](../developer/theme-implementer-guide.md) > **目标**：定义「单进程多 theme handler」的运行模型，让 theme 切换从「重建镜像」降到「<5s 热切换」。
+> **状态**：已实现（2026-08）。单进程 theme host（`app/src/theme-host/core.mjs` + `index.mjs`）动态 import 各主题的 `dist/server/entry.mjs`，按 `site.activeTheme` 分发请求；切换主题是热切换，不用重建镜像。admin / login / setup 是独立的 admin SSR app（`app/`），theme host 单独转发。
+>
+> **本文留什么**：落地时定下的契约（§0、§2、§3）、palette 与主题的关系（§6）、安装与生命周期（§8）、还没关闭的问题（§10），以及三份实验报告（§14–§16）。落地前的方案推演（原 §1、§4、§5、§7、§9、§11、§12、§13）2026-12-09 删除，章节编号不动，旧文看 git 历史。
+>
+> 面向用户的安装与切换写在 [`reference/themes.md`](../reference/themes.md)，主题作者该怎么做写在 [`theme-implementer-guide.md`](../developer/theme-implementer-guide.md)。
 
 ---
 
@@ -17,70 +18,28 @@ title: Theme Host 设计文档
 
 ---
 
-## 1. 动机与约束
-
-### 1.1 当前架构的问题
-
-| 问题                                                                               | 影响                        |
-| ---------------------------------------------------------------------------------- | --------------------------- |
-| `site.activeTheme` 改了，但 `entrypoint.prod.sh:82` 跑的是 `/app/dist`，字段不生效 | 字段成了「骗人的」          |
-| 切换 theme 必须 `docker build` + 重启容器                                          | 个人博客场景不可接受        |
-| theme 切换的复杂度由用户承担（重建镜像）                                           | UI 心智负担大               |
-| palette 和 theme 互相不知道对方                                                    | 跨 theme 切换时颜色配置脱节 |
-
-### 1.2 物理约束（已验证）
-
-| 约束                                                            | 事实依据                                                                                                                       |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `entry.mjs` 导出 `handler`，**可以不启动 http server 独立使用** | `server_fAjPSDVI.mjs:8152` + `ASTRO_NODE_AUTOSTART=disabled` 环境变量                                                          |
-| dist 目录**可以整体搬迁**到任意路径                             | `resolveClientDir` (server_fAjPSDVI.mjs:7825-7844) 用 `import.meta.url` + 相对路径，不依赖 `options.client` 里硬编码的绝对 URL |
-| ESM 动态 import 多个 entry.mjs **天然隔离**                     | 不同 URL = 不同 module record = 独立的 `_manifest` 实例                                                                        |
-| caddy translator **支持热重载路由**                             | `BootstrapSyncFromDB` → admin API → `LoadConfig` 已实现                                                                        |
-
----
-
 ## 2. 整体架构
 
 ```
-┌─ Browser ────────────────────────────────────────────────────────────┐
-│                                                                      │
-│   GET /                          (page)                              │
-│   GET /_astro/foo.ABC.js         (static, theme-scoped)              │
-│   GET /api/posts/123             (data)                              │
-└──────┬───────────────────────────────────────────────────────────────┘
-       │
-       ▼
-┌─ Caddy (hot-reload routes via pb admin API) ─────────────────────────┐
-│                                                                      │
-│   /api/*                      → reverse_proxy 127.0.0.1:8090          │
-│  /_/*                        → reverse_proxy 127.0.0.1:8090          │
-│   /themes/<name>/static/*     → file_server  (theme-scoped assets)   │
-│   /* (catch-all)              → reverse_proxy 127.0.0.1:4321         │
-│                                                                      │
-└──────┬───────────────────────────────────────────────────────────────┘
-       │
-       ▼
-┌─ Theme Host (single Node process on :4321) ──────────────────────────┐
-│                                                                      │
-│   ┌──────────────────────────────────────────────────────────────┐   │
-│   │  Theme Registry (in-memory Map<name, LoadedTheme>)           │   │
-│   │                                                              │   │
-│   │  ┌────────────────────────────────────────────────────────┐  │   │
-│   │  │ 'default'  → { handler, options, version }  (loaded)   │  │   │
-│   │  │ 'magazine' → { handler, options, version }  (loaded)   │  │   │
-│   │  │ 'retro'    → <not loaded, disk only>                   │  │   │
-│   │  └────────────────────────────────────────────────────────┘  │   │
-│   └──────────────────────────────────────────────────────────────┘   │
-│                                                                      │
-│   per-request flow:                                                  │
-│   1. read site.activeTheme (cached, PB-realtime-subscribed)          │
-│   2. look up registry; if not loaded, await import(entry.mjs)        │
-│   3. rewrite URL: strip /themes/<name>/static prefix                 │
-│   4. call theme.handler(req, res)                                    │
-│   5. on theme change: lazy-load new, unload old after drain (5s)     │
-│                                                                      │
-└──────────────────────────────────────────────────────────────────────┘
+Browser → Caddy
+  /api/*、/feed.xml、/atom.xml、/sitemap.xml   → PocketBase :8090
+  /_/*                                         → PocketBase :8090
+  /themes/<name>/_astro/*                      → file_server（immutable，不到 theme host）
+  /themes/<name>/*  其余                       → theme host :4321
+  /*  其余页面                                  → theme host :4321
+                                                  ├─ /__theme_host_health       健康检查
+                                                  ├─ /admin、/login、/setup     admin SSR app（app/dist）
+                                                  └─ 其余                       当前主题的 handler
 ```
+
+theme host 是单个 Node 进程：
+
+1. 启动时读 `/etc/vanblog/default-theme`，之后每 5 秒轮询一次 PB 的 `site.activeTheme`（`VANBLOG_THEME_POLL_MS`）。
+2. 请求进来时查 registry，主题没加载就 `import()` 它的 `dist/server/entry.mjs`。
+3. `/themes/<name>/` 开头的 URL 先剥掉前缀再交给 handler（§14.6）。
+4. registry 最多留 3 个已加载主题，超了淘汰没有在途请求、加载最早的那个（§8.3）。
+
+完整路由顺序见 [`reference/architecture.md`](../reference/architecture.md)。
 
 ---
 
@@ -88,73 +47,38 @@ title: Theme Host 设计文档
 
 ### 3.1 目录布局（运行时）
 
-所有已安装的 theme 都放在宿主机的固定目录下，theme host 扫描：
+theme host 扫描两个目录，同名时用户主题优先：
 
 ```
-/var/lib/vanblog/themes/                  ← VANBLOG_THEMES_DIR
-├── default/
+/var/lib/vanblog/themes/            ← VANBLOG_THEMES_DIR（用户主题，持久卷）
+├── my-theme/
 │   ├── theme.json
 │   └── dist/
-│       ├── entry.mjs                     ← theme host 动态 import 这个
-│       ├── server/
-│       └── client/
-│           └── _astro/                   ← caddy file_server 这里
-└── magazine/
-    ├── theme.json
-    └── dist/...
+│       ├── server/entry.mjs        ← theme host 动态 import 这个
+│       └── client/                 ← 主题的静态资源
+└── …
+
+/build/themes/                      ← VANBLOG_THEMES_BUILTIN_DIR（镜像内置，只读）
+└── base/、vanblog/（结构同上）
 ```
 
-**注意**：源码（`src/`、`astro.config.mjs` 等）**不进 prod 镜像**——只有 `dist/` 和 `theme.json` 是运行时需要的。
+用户主题只需要 `theme.json` + `dist/`，CLI 安装的也就是这两样。内置主题则是整个 `themes/` 目录（连源码）随镜像走。
 
-### 3.2 theme.json 扩展
+### 3.2 theme.json 里 theme host 会读的字段
 
-```jsonc
-{
-  "name": "magazine",
-  "label": "杂志风",
-  "version": "1.2.0",
-  "author": "...",
-  "description": "...",
+| 字段 | 状态 | 说明 |
+| --- | --- | --- |
+| `name` | 已实现 | 唯一必填项 |
+| `recommendedPalette` | 已实现 | 站点的 `site.palette` 为空时，`/api/palette.css` 回退到当前主题的这个值（`vault/internal/palette/routes.go`） |
+| `vanblogCompatibility` | 已实现 | 形如 `"^1"`。加载时按主版本校验（`core.mjs` 的 `assertThemeCompatibility`，`THEME_COMPAT_VERSION` 目前是 1），不匹配或解析不了就拒绝加载、保持当前主题；缺省不限制 |
+| `paletteMigrationMode` | 字段能写，逻辑没做 | 原设计的切主题时迁移调色盘（§6.2）没有落地 |
+| `recommendedDarkMode`、`schemaVersion` | 没实现 | 提案里的字段，代码不读 |
 
-  // ↓ 新增字段（本次提案）
-  "recommendedPalette": "sepia", // 推荐搭配的 palette name（不强求存在）
-  "recommendedDarkMode": "auto", // light | dark | auto（推荐 dark mode 默认值）
-  "schemaVersion": 1, // 用于将来升级时的迁移判断
-  "vanblogCompatibility": "^1.0" // semver，theme host 拒绝加载不兼容的 theme
-}
-```
-
-- `recommendedPalette` 只是**提示**——theme host 切换 theme 时如果当前 palette 跟新 theme 的推荐值不同，按用户配置的迁移策略处理（见 §6.2）。
-- 不强制要求 palette 在 `hooks/palettes/` 中实际存在——不存在的 palette 就是普通字符串，theme 自己负责优雅降级。
+`label`、`version` 这些元信息字段见作者手册 §2.1。
 
 ### 3.3 Theme 作者要做什么
 
-```js
-// themes/magazine/astro.config.mjs
-import { defineConfig } from "astro/config";
-import { fileURLToPath } from "node:url";
-import themes from "../../app/integrations/themes/index.mjs";
-import packs from "../../app/integrations/packs/index.mjs";
-
-const themeName = "magazine"; // ← 必须与目录名一致
-
-export default defineConfig({
-  // ★ 关键：页面 URL 走根路径(base '/'),构建资产带 /themes/<name>/ 前缀
-  //   (Astro 5 的 base 不改 SSR 路由匹配,见 §3.4;前缀空间的剥除在 theme host)。
-  build: {
-    assetsPrefix: `/themes/${themeName}/`, // Astro 会拼到 /themes/<name>/_astro/...
-  },
-  output: "server",
-  adapter: node({ mode: "standalone" }),
-  integrations: [
-    themes({ themeSrcDir: "./src", mainAppSrcDir: "../../app/src", themeName }),
-    packs({ themePage: "./src/layouts/PackPage.astro" }),
-  ],
-});
-```
-
-**vs 当前**：只多了 `assetsPrefix` 一行（base 保持默认 `/`）。其他（薄壳 pages、
-base-overrides、middleware.ts、live.config.ts）**完全不变**。
+和写普通主题一样：从 `themes/base` 起步，`astro.config.mjs` 交给 `sharedAstroConfig()`。见 [`theme-implementer-guide.md`](../developer/theme-implementer-guide.md) §2.3。
 
 ### 3.4 静态资源路径变化
 
@@ -178,175 +102,6 @@ dev server 等价逻辑在 themes 集成的 `astro:server:setup`）。主题自�
 
 ---
 
-## 4. Theme Host 实现规范
-
-### 4.1 接口
-
-theme host 是一个独立的 Node 进程，监听 `127.0.0.1:4321`。它的入口是 `app/src/theme-host/index.ts`（新建）：
-
-```ts
-// 简化伪代码
-interface LoadedTheme {
-  handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
-  options: { version: string; client: string /* ... */ };
-  themeJson: ThemeJson;
-  loadedAt: number;
-  refCount: number; // for LRU eviction
-}
-
-const registry = new Map<string, LoadedTheme>();
-let activeThemeName: string; // cached from PB site.activeTheme
-
-async function loadTheme(name: string): Promise<LoadedTheme> {
-  const distDir = join(THEMES_DIR, name, "dist");
-  const entryUrl = pathToFileURL(join(distDir, "server", "entry.mjs")).href;
-  const mod = await import(entryUrl); // ← ESM 动态 import
-  const themeJson = JSON.parse(
-    await readFile(join(THEMES_DIR, name, "theme.json"), "utf8")
-  );
-  return {
-    handler: mod.handler,
-    options: mod.options,
-    themeJson,
-    loadedAt: Date.now(),
-    refCount: 0,
-  };
-}
-
-async function route(req, res) {
-  // 1. determine target theme
-  const name = req.headers["x-vanblog-theme"] || activeThemeName;
-  let theme = registry.get(name);
-  if (!theme) {
-    theme = await loadTheme(name);
-    registry.set(name, theme);
-  }
-
-  // 2. rewrite URL: /themes/<name>/static/foo.js → /foo.js
-  //    (Astro handler expects original paths)
-  const staticPrefix = `/themes/${name}/static`;
-  if (req.url!.startsWith(staticPrefix)) {
-    req.url = req.url!.slice(staticPrefix.length) || "/";
-  }
-
-  // 3. dispatch
-  theme.refCount++;
-  try {
-    await theme.handler(req, res);
-  } finally {
-    theme.refCount--;
-  }
-}
-
-const server = http.createServer(route);
-server.listen(4321, "127.0.0.1");
-
-// PB realtime subscription for site.activeTheme changes
-subscribeToSiteChanges((newSite) => {
-  if (newSite.activeTheme !== activeThemeName) {
-    handleThemeSwitch(newSite.activeTheme);
-  }
-});
-
-async function handleThemeSwitch(newName: string) {
-  const oldName = activeThemeName;
-  activeThemeName = newName;
-  if (!registry.has(newName)) {
-    await loadTheme(newName).then((t) => registry.set(newName, t));
-  }
-  // Drain old theme: wait up to 5s for in-flight requests, then evict
-  setTimeout(() => {
-    const old = registry.get(oldName);
-    if (old && old.refCount === 0) {
-      registry.delete(oldName);
-      // ESM modules can't be truly unloaded, but dropping the reference
-      // lets GC reclaim everything except the compiled module code itself.
-    }
-  }, 5000).unref();
-}
-```
-
-### 4.2 错误处理
-
-| 场景                                       | 行为                                                             |
-| ------------------------------------------ | ---------------------------------------------------------------- |
-| `site.activeTheme` 指向不存在的 theme      | theme host 拒绝加载，**继续用当前 theme**，admin UI 显示红色警告 |
-| theme dist 损坏（import 抛错）             | 同上，**不破坏当前服务**                                         |
-| theme handler 内部异常                     | theme host 不吞错，原样返回 500                                  |
-| PB 不可达（启动时读不到 site.activeTheme） | fallback 到 `VANBLOG_DEFAULT_THEME`（build-arg 写入）            |
-
-### 4.3 启动顺序（新 entrypoint.prod.sh）
-
-```sh
-# 1. Caddy bootstrap
-# 2. PocketBase up
-# 3. Theme Host up (replaces direct Astro server)
-cd /app/dist
-VANBLOG_THEMES_DIR=/var/lib/vanblog/themes \
-ASTRO_NODE_AUTOSTART=disabled \
-node ./theme-host/index.mjs &
-
-# 4. Caddy fallback route still → 127.0.0.1:4321
-#    New: caddy also serves /themes/<name>/static/* via file_server
-```
-
----
-
-## 5. Caddy Translator 改动
-
-### 5.1 当前 fallback（参考）
-
-```go
-// config_builder.go:305-312
-{
-  ID: systemFallbackID,
-  Handle: []Handler{{
-    Handler:   "reverse_proxy",
-    Upstreams: []Upstream{{Dial: opts.AstroTarget}},  // 127.0.0.1:4321
-  }},
-}
-```
-
-### 5.2 新增系统规则：theme static file_server
-
-在 `SystemCacheRules()` 前面插入一条新规则：
-
-```go
-// 新增：theme-scoped static assets
-// /themes/<name>/static/* → file_server at /var/lib/vanblog/themes/<name>/dist/client/
-//
-// 用 caddy 的 file_server + root 模板，按 path 第 3 段（name）展开。
-// 但因为 themes 是动态的，我们不能为每个 theme 编译一条规则——
-// 用 caddy 的 route 单条规则 + path_vars 捕获 name，然后 file_server
-// root = "/var/lib/vanblog/themes/{http.matchers.path.name}/dist/client/"
-//
-// 简化方案（MVP）：caddy 仍然 reverse_proxy static 给 theme host，
-// theme host 自己处理静态文件服务。Phase 2 再优化到 caddy 直供。
-```
-
-**MVP 决策**：静态资源**先走 theme host**（theme host 内部用 `sirv` 或 `send` 处理 `/themes/<name>/static/*`）。Phase 2 再让 caddy 直接 file_server（性能更好，但需要改 Go translator）。
-
-### 5.3 未来优化（Phase 2）
-
-caddy translator 增加：
-
-```go
-{
-  ID: "vanblog-system-theme-static",
-  Match: []MatchRule{{
-    Path: []string{"/themes/*/static/*"},
-  }},
-  Handle: []Handler{{
-    Handler: "file_server",
-    Root: "/var/lib/vanblog/themes",  // 配合 path_rewrite 去掉 /themes/X/static 前缀
-  }},
-}
-```
-
-收益：静态资源不再经过 Node，Caddy 直接零拷贝发送，TPS 提升 5-10 倍。
-
----
-
 ## 6. Palette 作为 Config 共识
 
 ### 6.1 核心思想
@@ -355,63 +110,11 @@ caddy translator 增加：
 
 类比：macOS 的「强调色」是系统级设置，每个 App 知道它存在并尽量尊重它，但 App 可以选择忽略。
 
-### 6.2 Theme 切换时的迁移策略
+### 6.2 实现到了哪一步
 
-用户在 admin UI 改 `site.activeTheme` 时，后端处理逻辑：
+落地的是回退，不是迁移：`site.palette` 有值就用它，为空才取当前主题的 `recommendedPalette`（`vault/internal/palette/routes.go`）。
 
-```ts
-// POST /api/site (admin endpoint)
-async function updateSite(patch: Partial<Site>) {
-  const oldTheme = currentSite.activeTheme;
-  const newTheme = patch.activeTheme;
-
-  if (newTheme && newTheme !== oldTheme) {
-    const oldMeta = await loadThemeJson(oldTheme);
-    const newMeta = await loadThemeJson(newTheme);
-
-    // 检查当前 palette 是否「绑定」于旧 theme
-    const currentPalette = patch.palette ?? currentSite.palette;
-    const paletteIsThemeSpecific =
-      currentPalette === oldMeta.recommendedPalette;
-
-    if (
-      paletteIsThemeSpecific &&
-      currentPalette !== newMeta.recommendedPalette
-    ) {
-      // 两种策略，由 site.paletteMigrationMode 字段控制：
-      //   'prompt'  → 返回 409，让前端弹确认框 "切换主题将把调色盘从 sepia 改为 default，是否继续？"
-      //   'silent'  → 自动改 palette，前端 toast 一条提示
-      //   'keep'    → 啥都不做，用户 palette 保持不变（默认）
-      if (site.paletteMigrationMode === "prompt") {
-        return new Response(
-          JSON.stringify({
-            error: "palette_migration_required",
-            oldPalette: currentPalette,
-            suggestedPalette: newMeta.recommendedPalette,
-          }),
-          { status: 409 }
-        );
-      }
-      if (site.paletteMigrationMode === "silent") {
-        patch.palette = newMeta.recommendedPalette;
-      }
-      // 'keep' → fall through, do nothing
-    }
-  }
-
-  await pb.collection("site").update(siteId, patch);
-}
-```
-
-### 6.3 用户可见的行为
-
-| `paletteMigrationMode` | 用户操作 | 结果                                                                                                     |
-| ---------------------- | -------- | -------------------------------------------------------------------------------------------------------- |
-| `keep`（默认）         | 切 theme | palette 不变。可能出现「magazine 主题 + sepia 配色」这种组合，theme 自行优雅降级（用 CSS 变量 fallback） |
-| `silent`               | 切 theme | palette 自动跟着改成新 theme 的推荐值，顶部 toast：「已将调色盘切换为 default」                          |
-| `prompt`               | 切 theme | 弹窗：「magazine 推荐使用 default 配色，是否切换？」选是 → 一并改                                        |
-
-**默认 `keep`**，最不惊讶。用户主动选过 palette 就尊重他的选择。
+原设计里切主题时的三种迁移策略（`keep` / `silent` / `prompt`）没有实现，`theme.json` 和 `site` 上的 `paletteMigrationMode` 字段目前只是存着。
 
 ### 6.4 Theme 作者如何尊重 palette
 
@@ -436,68 +139,15 @@ theme 在自己的样式中**永远用 CSS 变量**，不要硬编码颜色：
 
 ---
 
-## 7. Admin UI 设计
-
-### 7.1 简化的外观面板
-
-```html
-<fieldset>
-  <legend>外观</legend>
-
-  <label>主题</label>
-  <select name="activeTheme">
-    <option value="default">Vanblog Default</option>
-    <option value="magazine">杂志风</option>
-    <option value="retro">复古</option>
-  </select>
-  <small>切换立即生效（<5s）</small>
-
-  <details>
-    <summary>高级选项</summary>
-
-    <label>调色盘</label>
-    <select name="palette">
-      <option value="default">默认</option>
-      <option value="sepia">复古棕</option>
-      <option value="midnight">午夜黑</option>
-    </select>
-    <small>当前主题推荐：<strong>default</strong></small>
-
-    <!-- 明暗由 palette 的 type 决定（原子调色盘）；旧 defaultTheme(auto/light/dark) 三态已移除。
-         访客端通过 Nav 的「跟随系统」system 伪 palette 覆盖站点明暗。 -->
-    <label>明暗</label>
-    <p class="muted">
-      由调色盘 type 决定；访客可在站点顶栏选「跟随系统」或具体调色盘。
-    </p>
-
-    <label>切换主题时如何处理调色盘</label>
-    <select name="paletteMigrationMode">
-      <option value="keep">保持当前（默认）</option>
-      <option value="silent">自动迁移到推荐值</option>
-      <option value="prompt">每次询问</option>
-    </select>
-  </details>
-</fieldset>
-```
-
-### 7.2 用户感知
-
-- **90% 用户**：只看顶部「主题」下拉，选一个完事。
-- **10% 爱折腾用户**：展开「高级选项」单独改 palette 或 dark mode。
-- 切换 theme 是即时的（<5s），用户立刻看到新外观。
-- palette 跟随策略默认 `keep`——用户选过的 palette 永远尊重。
-
----
-
 ## 8. Theme 安装与生命周期
 
 ### 8.1 安装方式（三选一）
 
-| 方式                    | 场景                          | 流程                                                                          |
-| ----------------------- | ----------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| **内置**                | 镜像自带                      | themes 构建产物留在镜像 `/build/themes`（只读，`VANBLOG_THEMES_BUILTIN_DIR`） |
-| **CLI 安装**            | 用户有预构建 theme（dir/zip） | `vanblog.sh pack theme install <dir                                           | zip>`→ 原子落盘到用户卷`/var/lib/vanblog/themes`（持久）→ themeWatcher 自动发现 |
-| **Marketplace**（远期） | 一键安装                      | 未实现；依赖 CLI 安装 + 用户卷，当前无分发渠道                                |
+| 方式 | 场景 | 流程 |
+| --- | --- | --- |
+| **内置** | 镜像自带 | 构建产物留在镜像 `/build/themes`（只读，`VANBLOG_THEMES_BUILTIN_DIR`） |
+| **CLI 安装** | 用户有预构建 theme（dir/zip） | `vanblog.sh pack theme install <dir\|zip>` → 原子落盘到用户卷 `/var/lib/vanblog/themes`（持久）→ themeWatcher 自动发现 |
+| **Marketplace**（远期） | 一键安装 | 未实现；依赖 CLI 安装 + 用户卷，当前无分发渠道 |
 
 ### 8.2 生命周期
 
@@ -505,7 +155,7 @@ theme 在自己的样式中**永远用 CSS 变量**，不要硬编码颜色：
    installed          loaded              evicted
       │                  │                   │
       ▼                  ▼                   ▼
-┌──────────┐  load()  ┌──────────┐  drain  ┌──────────┐
+┌──────────┐  load()  ┌──────────┐ LRU 淘汰 ┌──────────┐
 │ on disk  │ ───────► │ in memory│ ──────► │ on disk  │
 │ (theme   │          │ (handler │         │ (handler │
 │  .json + │          │  cached) │         │  GC'd)   │
@@ -517,7 +167,7 @@ theme 在自己的样式中**永远用 CSS 变量**，不要硬编码颜色：
 
 - **installed**：theme 在磁盘上，但 theme host 没加载它的 handler
 - **loaded**：theme host 通过 `import()` 把 handler 载入内存
-- **evicted**：用户切到别的 theme，老 theme 在 5s drain 后从 registry 移除引用（GC 回收内存）
+- **evicted**：registry 超过上限时，移除 `refCount = 0` 且 `loadedAt` 最早的 theme（切走不等于卸载，超出上限才淘汰），之后由 GC 回收内存
 
 ### 8.3 LRU 限制（防内存膨胀）
 
@@ -529,47 +179,6 @@ const MAX_LOADED_THEMES = 3;
 ```
 
 对个人博客场景足够（active + 预览 1-2 个备选）。
-
----
-
-## 9. 实施计划（分阶段）
-
-### Phase 1（MVP，~1-2 天）—— 让架构自洽
-
-**目标**：修复当前架构不一致，让 `site.activeTheme` 真的生效（但仍是「重启容器」级别切换）。
-
-- [x] 修 `entrypoint.prod.sh:82`：从 `/app/dist` 改为读 `/etc/vanblog/active-theme`，`cd /var/lib/vanblog/themes/${active}/dist`（已实现：entrypoint 现直接启动 theme host，见 `docker/entrypoint.prod.sh` L86-95）
-- [x] Dockerfile 把 `themes/` 整体 COPY 到 `/var/lib/vanblog/themes/`（当前只 COPY 编译产物）（已实现：Dockerfile 循环 build 全部 theme；内置留在 `/build/themes`，用户卷 `/var/lib/vanblog/themes`，prod/dev 均无 symlink）
-- [x] ~~删除 `themes/default/` 里硬编码开发机路径的注释（误导）~~（该目录已被 base/vanblog 取代）
-
-### Phase 2（Theme Host MVP，~3-5 天）—— 热切换核心能力
-
-**目标**：用户改 `site.activeTheme` → 5s 内生效，无需重启容器。
-
-- [x] 写 `app/src/theme-host/index.ts`（~200 行）（已实现：`app/src/theme-host/index.mjs` + `core.mjs`，纯编排、零依赖、可测试）
-- [x] entrypoint 启动 theme host 替代直接跑 Astro（已实现：`docker/entrypoint.prod.sh` L86-95 + 健康端点 `/__theme_host_health`）
-- [x] PB hook 推送 site 变更给 theme host（或 theme host 订阅 PB realtime）（已实现：采用 5s 轮询方案，`app/src/theme-host/index.mjs` pollSiteChanges）
-- [x] theme astro.config 增加 `base` + `assetsPrefix`（已实现：收敛到 `themes/shared-config.mjs`，所有 theme 共用；Dockerfile 按 theme 注入 `VANBLOG_THEME_NAME`）
-- [x] admin/site.astro UI 改造（单下拉 + 高级折叠）（已实现：演进为卡牌式主题/调色盘选择器 + iframe 实时预览）
-- [x] 集成测试：切换 theme 不丢请求（已实现：`scripts/test/test-theme-switch.mjs` + `app/test/lifecycle.test.mjs`）
-
-### Phase 3（生态完善，~1-2 周）
-
-- [x] theme 安装与持久化 — **CLI 实现**：`vanblog pack theme install/list/remove`（并入 pack CLI，复用 cobra + 原子 staged copy）；`/var/lib/vanblog/themes` 改为用户卷（compose `themes_data`）+ 内置/用户双目录合并（theme host / Caddy / theme / palette，用户优先）；自动发现 ✅ themeWatcher。admin UI 上传不做了（CLI 已覆盖）
-- [ ] palette migration 三种策略实现 — **部分实现**：字段 + UI + recommendedPalette fallback（silent 实质生效）✅；prompt confirm 未接线、去语义化（实时预览已取代，见状态说明）
-- [x] caddy translator 增加 file_server 规则（静态资源零拷贝）（已实现：`vault/internal/caddy/static_routes.go` + themeWatcher 自动 resync）
-- [ ] theme marketplace（远期）
-
-> **状态说明（2026-08-12 更新）**：Phase 1 + Phase 2 已全部实现。实现方式与计划存在偏差，均已在上面逐条标注：theme host 用 `.mjs`（`index.mjs` + `core.mjs`）而非 `.ts`；PB 变更用 5s 轮询而非 PB hook；base/assetsPrefix 收敛到 `themes/shared-config.mjs`；admin UI 演进为卡牌式选择器 + iframe 实时预览；静态资源移交 Caddy file_server（方向 B）。
->
-> **Theme 安装与持久化（2026-08-12 落地）**：`/var/lib/vanblog/themes` 已改为**用户卷**（compose `themes_data`），不再是镜像 symlink（旧 symlink 是 `cafa300a` 的 P0 bugfix，非故意非持久）。内置 themes 固定在 `/build/themes`（`VANBLOG_THEMES_BUILTIN_DIR`）；4 处消费方（theme host / Caddy / theme / palette）统一「内置+用户合并，用户优先」。安装走 **`vanblog.sh pack theme install/list/remove`**（并入 pack CLI，未来可泛化为 `van` CLI）。
->
-> Phase 3 处置（更新）：
->
-> - **theme.zip 上传 → CLI 安装（已实现）** —— admin UI 上传去语义化；预构建 theme 用 `pack theme install <dir|zip>` 原子落盘到持久卷，themeWatcher 自动发现；`pack theme remove` 拒绝删内置/活动主题。
-> - **palette migration「prompt」** 去语义化 —— admin 已是卡牌选择器 + iframe 实时预览，保存前即可见效果，confirm() 无必要；保留 `paletteMigrationMode` 字段兼容。
-> - **theme marketplace** 保持远期，不实现（依赖上传能力）。
-> - **第二测试主题不新建** —— `themes/base` 即 minimal/兜底主题（theme.json 自述），`scripts/test/test-theme-switch.mjs` 已按 vanblog + base 双主题验证。
 
 ---
 
@@ -587,229 +196,28 @@ const MAX_LOADED_THEMES = 3;
 
 ### 10.2 开放问题
 
-1. **PB Realtime vs Polling**：theme host 怎么最快感知 `site.activeTheme` 变化？
-   - 倾向：PB Realtime subscribe（已存在），fallback 5s 轮询。
-2. **Theme 在 build 时如何拿到自己的 name？** `astro.config.mjs` 里硬编码？还是从环境变量读？
-   - 倾向：`process.env.VANBLOG_THEME_NAME`，由 build 系统注入。
-3. **Dev 模式下 theme host 怎么工作？** ~~dev server 没有 `dist/`~~。
+关闭的写明依据，没关的留着。
+
+1. **怎么感知 `site.activeTheme` 变化**：关闭。用的是 5 秒轮询（`VANBLOG_THEME_POLL_MS`），没有接 PB Realtime。
+2. **Theme 在 build 时怎么拿到自己的 name**：关闭。Dockerfile 循环构建时注入 `VANBLOG_THEME_NAME`，没设时读 `theme.json` 的 `name`（`themes/shared-config.mjs`）。
+3. **Dev 模式下 theme host 怎么工作**：
+
    - **已解决（2026-08-12）**：dev 是 prod 平替 —— dev 镜像同样构建 theme dist（`/build/themes`），dev 容器挂同款数据卷并跑 theme host，热切换与 prod 一致（不再跳过 theme host 跑 `astro dev`）。
-4. **【P0】prerender 静态页面归属**：见 §13。
-5. **【P1】单进程崩溃半径**：一个 theme handler 抛 unhandled rejection 会拖崩整个 theme host（因为所有 handler 共用 Node 事件循环）。需要 `process.on('unhandledRejection')` + `uncaughtException` 全局兜底 + 健康探活。考虑是否要用 `worker_threads` 做进程内隔离。
-6. **【P1】Pack 路由 + theme `base` 的冲突**：theme build 时 pack metadata 烧死在 chunks 里（`packVirtualPlugin`），新装 Pack 需所有 theme 重 build。`base: '/themes/<name>/'` 还会把 Pack 的 `/p/<name>` 路由也加上前缀，可能破坏 Pack URL 稳定性。**Phase 2 实施前必须 spike 验证**。
-7. **【P2】跨 theme session 共享**：cookie 按 domain 存，跨 theme 不丢。但每个 theme 的 `middleware.ts` 是独立 module instance，AsyncLocalStorage 也独立——认证状态能否跨 theme 正确传递需要实测。
-8. **【P2】Theme 上传安全模型**：theme host `import()` 一个 theme 的 entry.mjs = 信任它执行任意代码。Phase 3 必须：签名验证 / 官方 marketplace / 沙箱（vm2 已不可用，isolated-vm 复杂）。
-9. **【P3】多租户场景**：一个 vanblog 实例按 host 路由到不同 theme。当前设计假设单 site。明确「单 site 假设」写入契约，未来如需多租户再扩展。
+4. **prerender 静态页面归属**：关闭，见 §15（cache 按主题天然隔离）。
+5. **单进程崩溃半径**：部分缓解。一个 theme handler 抛出的异常会落在共用的 Node 事件循环上，`index.mjs` 挂了 `unhandledRejection` / `uncaughtException` 全局兜底（记日志、不退出，靠 entrypoint monitor 重启容器）；进程内隔离（`worker_threads`）没做。
+6. **Pack 路由 + theme `base` 的冲突**：关闭，见 §14。另一件事仍然成立：pack metadata 在 theme build 期注入（`packVirtualPlugin`），新装带页面的 Pack 后主题要重新 build。
+7. **跨 theme session 共享**：未实测。cookie 按 domain 存，跨 theme 不丢；但每个 theme 的 `middleware.ts` 是独立 module instance，认证状态能否跨 theme 正确传递没有验证过。
+8. **Theme 上传安全模型**：关闭。不做 HTTP 上传，主题只能经 CLI 落盘，等于拥有服务器文件系统权限的管理员；见 [`security-invariants.md`](../security-invariants.md)。
+9. **多租户场景**：没做。当前假设单 site。
 10. **【P0】Astro 版本升级**：~~theme host 加载时检查 `themeJson.vanblogCompatibility` semver~~ **已实现（2026-10-03）**：`app/src/theme-host/core.mjs` 的 `assertThemeCompatibility` 按 major 校验（`^N`/`N`/`*`/缺省），不匹配或无法解析即拒绝加载、保持当前主题（fail-closed；lifecycle.test.mjs 有行为钉子）。`THEME_COMPAT_VERSION` 随主题契约的破坏性变更递增。
-11. **【P3】可观测性**：metrics（每 theme 请求量、加载时间、内存占用）+ 日志格式（区分 theme）+ 健康检查端点契约。MVP 不致命，生产化前必须补。
-12. **【P0】Astro experimental.cache 与 theme host 的交互**：见 §13。
-
----
-
-## 11. 与现有架构的兼容性
-
-| 现有组件                                             | 改动                                                                            |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `themes/vanblog/` 完整独立主题（自带页面/组件/布局） | ✅ 已是独立 Astro 项目，自带 `base`/`assetsPrefix`                              |
-| `@vanblog/base/*` alias                              | ✅ 不变                                                                         |
-| `hooks/palettes/`                                    | ✅ 不变，palette.css 端点继续工作                                               |
-| `app/integrations/themes/index.mjs`                  | ✅ 不变                                                                         |
-| `site.palette` / `site.activeTheme` 字段             | ✅ 不变，新增 `site.paletteMigrationMode`                                       |
-| `app/src/layouts/BaseLayout.astro`                   | 🟡 移除 `<link href="/api/palette.css">` 改为 theme host 注入（或保留，没问题） |
-| `Dockerfile`                                         | 🟡 改 COPY 目标 + 改 entrypoint cd 路径                                         |
-| `docker/entrypoint.prod.sh`                          | 🟡 改启动命令（启动 theme host 而非 Astro 直接）                                |
-| `vault/internal/caddy/config_builder.go`             | 🟡 MVP 不改，Phase 3 加 file_server 规则                                        |
-| `app/src/pages/api/themes.ts`                        | ✅ 不变，继续枚举磁盘上的 theme                                                 |
-| `app/src/pages/admin/site.astro`                     | 🟡 UI 改造                                                                      |
-
-**关键**：所有 🟡 改动都是**增量的**，不破坏现有 theme 作者的工作流。
-
----
-
-## 12. 总结
-
-| 维度             | 评价                                                                  |
-| ---------------- | --------------------------------------------------------------------- |
-| 开发者心智       | ✅ theme 作者只多写两行 astro.config；其他都不变                      |
-| 用户心智         | ✅ 一个下拉切换主题，5s 生效，无 rebuild                              |
-| 技术可行性       | ✅ 所有关键技术点已验证（动态 import、dist 可搬迁、handler 独立可用） |
-| 内存占用         | ✅ 单进程 + LRU，接近单 theme                                         |
-| 与现有架构兼容   | ✅ 增量改动，不破坏既有机制                                           |
-| Palette 作为共识 | ✅ theme 知道它存在并尊重，但不强制；用户选择永远赢                   |
-
-这个方案把 theme 从「需要重建镜像的编译时配置」变成「5s 热切换的运行时配置」，同时保留了 palette 作为用户可控的独立维度——通过「推荐 + 迁移策略」的软约束让两者协作而非冲突。
+11. **可观测性**：没做。没有按 theme 统计的请求量、加载时间、内存占用。
+12. **Astro experimental.cache 与 theme host 的交互**：关闭，见 §15。
 
 ---
 
 ## 13. Astro experimental.cache 与 Theme Host 的交互
 
-### 13.1 前置澄清：vanblog 不是「纯 SSR」
-
-当前 `app/src/pages/*.astro` 全部 `export const prerender = false`，但这**不是放弃 Astro 性能优点**——而是选择了 **SSR + experimental.cache（SWR 语义）**，等同 Next.js ISR。
-
-`themes/vanblog/astro.config.mjs` 的配置：
-
-```js
-experimental: {
-  cache: { provider: memoryCache() },
-  routeRules: {
-    '/posts/[id]':     { maxAge: 300, swr: 60, tags: ['posts'] },
-    '/':               { maxAge: 300, swr: 60, tags: ['posts', 'home'] },
-    '/archive':        { maxAge: 600, swr: 120, tags: ['posts'] },
-    '/api/feed.xml':   { maxAge: 1800, tags: ['posts', 'feed'] },
-    '/api/sitemap.xml':{ maxAge: 3600, tags: ['posts', 'feed'] },
-  },
-}
-```
-
-| 请求类型                                      | 响应时间 | 说明                                   |
-| --------------------------------------------- | -------- | -------------------------------------- |
-| 首次请求（cache MISS）                        | ~200ms   | SSR 渲染 + 写入 cache                  |
-| 后续请求（cache HIT，5 分钟内）               | **~1ms** | 读内存 cache，与 SSG 同等性能          |
-| stale 后请求（swr 窗口内）                    | **~1ms** | 立即返回旧缓存，后台异步重验证         |
-| PB hook 调 `/api/revalidate {tags:["posts"]}` | -        | 失效缓存，下次请求触发 MISS → 重新渲染 |
-
-**为什么不用 `prerender = true`**：vanblog 是动态内容站（用户随时发文、改配置、切 theme/palette），prerender 的 build 时数据快照会立刻过时，必须反复 `astro build` 才能更新——而 theme host 的整个设计目标是「不 rebuild」。SWR cache 在 99% 请求下达到 SSG 性能，同时保留实时性。
-
-### 13.2 Theme 切换时的 cache 失效问题
-
-**核心问题**：theme host 切换 `site.activeTheme` 后，旧 theme 渲染的 HTML 仍在 `memoryCache()` 里。如果不清空，用户会看到：
-
-- HTML 是 default 的（旧缓存）
-- JS/CSS chunks 是 magazine 的（新 theme 资源 URL 自带 `/themes/magazine/` 前缀）
-- **结果**：页面样式撕裂、JS 报错、React island 挂掉
-
-### 13.3 方案对比：cache 失效策略
-
-| 方案                          | 实现                                                                           | 优点                                                        | 缺点                                                      |
-| ----------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------- | --------------------------------------------------------- |
-| **A. 进程重启**               | 切 theme = kill 老 SSR 进程，起新进程                                          | ✅ 天然清空所有内存状态（cache、module cache、connections） | ❌ 切换有 1-2s downtime；失去 theme host 的「热切换」价值 |
-| **B. 全局 cache clear**       | `await context.cache.invalidate('*')` 或类似 API                               | ✅ 无 downtime                                              | ❌ 需要 Astro cache API 支持「全局失效」，可能不存在      |
-| **C. 按路由 tag 失效**        | 调 `invalidate({tags: ['posts','home','feed']})`                               | ✅ 精准，无 downtime                                        | ❌ 需要枚举所有 tag；漏一个就出问题                       |
-| **D. 按 theme name 命名空间** | 每个 theme 的 cache 隔离（如 `theme:default:posts` vs `theme:magazine:posts`） | ✅ 彻底隔离，切回来 hit 老缓存                              | ❌ Astro `memoryCache()` 不支持 namespacing；需 fork      |
-
-### 13.4 Astro experimental.cache API 能力边界（已 spike 验证）
-
-> **实证结论**：直接读了 `node_modules/.pnpm/astro@6.4.8/.../dist/core/cache/memory-provider.js` 和 `types.d.ts`。
-
-| 能力                                  | 支持情况                                 | 代码位置 / 说明                                            |
-| ------------------------------------- | ---------------------------------------- | ---------------------------------------------------------- |
-| `invalidate({ path })`                | ✅ 精确字符串匹配（遍历所有 key）        | `memory-provider.js:282-288`                               |
-| `invalidate({ tags })`                | ✅ 传 `string \| string[]`，Set 精确匹配 | `memory-provider.js:289-298`                               |
-| `invalidateAll()` / `invalidate('*')` | ❌ **API 不存在**                        | types.d.ts 只有 `InvalidateOptions = { path?, tags? }`     |
-| `memoryCache({ namespace })`          | ❌ **完全不存在**                        | `MemoryCacheProviderOptions = { max?, query? }`            |
-| 清空整个 cache                        | ❌ 只能枚举所有 path/tag                 | 内部 LRUMap 是闭包私有（line 203）                         |
-| 自定义 CacheProvider                  | ✅ 接口开放                              | `CacheProviderFactory`；memoryProvider 才 ~100 行，易 fork |
-
-**关键事实**：
-
-- `cache` LRUMap 实例是**闭包私有**，外部拿不到引用，无法直接 `.clear()`
-- `path` 失效是**字符串严格相等**比较，不支持 glob
-- 单进程 theme host 加载多个 theme handler 时，**每个 theme handler 都有自己的 `astro:cache` module instance**（因为 module URL 不同）→ 各自独立的 LRUMap → **天然隔离**
-
-### 13.5 方案 F：tag 自带 theme name（推荐）
-
-**核心思路**：让每个 theme build 时给所有 routeRule 都自动注入 `theme:<name>` tag。切换 theme 时调 `invalidate({ tags: ['theme:<oldName>'] })` 精准清空。
-
-```js
-// themes/<name>/astro.config.mjs
-const themeName = process.env.VANBLOG_THEME_NAME;
-
-export default defineConfig({
-  experimental: {
-    cache: { provider: memoryCache() },
-    routeRules: {
-      "/": { maxAge: 300, swr: 60, tags: ["posts", `theme:${themeName}`] },
-      "/posts/[id]": {
-        maxAge: 300,
-        swr: 60,
-        tags: ["posts", `theme:${themeName}`],
-      },
-      // ...
-    },
-  },
-});
-```
-
-theme host 切换逻辑：
-
-```ts
-async function switchTheme(newName: string) {
-  const oldName = activeThemeName;
-  // 1. 失效旧 theme 的所有 cache entry
-  const oldHandler = registry.get(oldName);
-  await oldHandler.cache.invalidate({ tags: [`theme:${oldName}`] });
-  // 2. load / switch to new theme handler
-  activeThemeName = newName;
-}
-```
-
-**优点**：
-
-- ✅ 利用 Astro 原生 tag 机制，**零 fork、零 hack**
-- ✅ 精准清空——只清旧 theme 的 entry，其他 theme 的缓存（如果同时 loaded）不受影响
-- ✅ Theme 作者无需关心——theme host build 时自动注入
-- ✅ admin、未 tag 的页面默认不缓存，不受影响
-
-**缺点 / 边缘**：
-
-- 🟡 Theme 代码里手动调 `Astro.cache.set({ tags: [...] })` 时，theme host 需要在 vite plugin 层自动 merge `theme:<name>` ——可做
-- 🟡 实测：**如果每个 theme handler 有独立 module instance（独立 LRUMap），其实根本不需要 invalidate**——切 theme 后请求都走新 handler，新 handler 的 cache 是空的。需要 spike 确认。
-
-### 13.6 重新评估：单进程多 handler 的 cache 隔离
-
-读完 memory-provider.js 后发现一个**关键事实**：
-
-```js
-// memory-provider.js:200-203
-const memoryProvider = (config) => {
-  const cache = new LRUMap(max); // ← 闭包私有！
-  return {
-    /* onRequest, invalidate */
-  };
-};
-```
-
-**每个 `memoryCache()` 调用都创建独立的 LRUMap**。而在 theme host 模式下：
-
-```
-theme host process
-├─ import('themes/vanblog/dist/server/entry.mjs')
-│    └─ 内部 import 'astro/config' → 调用 memoryCache() → LRUMap #1
-└─ import('themes/magazine/dist/server/entry.mjs')
-     └─ 内部 import 'astro/config' → 调用 memoryCache() → LRUMap #2
-```
-
-**问题**：`astro/config` 是**同一个 module URL**，Node.js ESM cache 会返回同一个 module instance → **两个 theme handler 共享同一个 `memoryCache()` 返回值吗**？
-
-需要 spike。两种可能：
-
-**情况 A：共享同一个 LRUMap**（很可能）
-
-- theme A 的 cache 写入：`{ path: '/posts/123', body: '<default>...' }`
-- 切换到 theme B 后请求 `/posts/123` → 命中 theme A 的缓存 → **样式撕裂**
-- 必须用方案 F（theme name as tag）
-
-**情况 B：每个 handler 独立 LRUMap**（不太可能，但若真则完美）
-
-- 天然隔离，无需做任何事
-- 但意味着 ESM module instance 是 per-handler 的——这又会让 module unload 问题更严重
-
-**待验证**：写一个最小 spike，theme host 同时 import 两个 entry.mjs，看它们的 `options.cache` 引用是否相同。
-
-### 13.7 结论对方案 7 的影响
-
-cache 隔离问题**不是 theme host 的致命伤**——方案 F 可以解决。但还有以下未解问题叠加：
-
-| 问题                   | 严重性 | 是否已解                                                             |
-| ---------------------- | ------ | -------------------------------------------------------------------- |
-| cache 隔离             | 🟡 中  | 方案 F 可解（待 spike 确认是否真有问题）                             |
-| ESM module 无法 unload | 🟡 中  | 切换 N 次后内存累积；只能周期性重启 theme host                       |
-| 单进程崩溃半径         | 🔴 高  | 一个 theme 抛 unhandled rejection 全挂；需要 worker_threads 或多进程 |
-| Pack 路由 + base 冲突  | 🔴 高  | 未 spike，可能是方案的致命问题                                       |
-
-**综合判断**：cache 隔离本身不是决定性因素，但**叠加上其他三个问题**，方案 7「单进程 + 动态 import」相比方案 8「多进程 + supervisor」的优势越来越小。
-
-**建议**：先做 Pack + base 冲突的 spike（P1）。如果它真的破坏方案，则直接转向方案 8；如果不破坏，方案 7 仍可考虑，cache 隔离用方案 F 即可。
+原先这里是 13.1–13.7 七小节推演：多个 theme handler 是否经同一个 `astro:config` 模块共享 cache，以及为此设计的「方案 F」（cache tag 自带 theme name）。§15 用源码和实测推翻了「共享」这个前提，方案 F 不需要，七小节随之删除（2026-12-09）。结论看 §15.6。
 
 ---
 

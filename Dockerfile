@@ -72,9 +72,8 @@ RUN CGO_ENABLED=0 go build -o /pocketbase -ldflags="-s -w" .
 # Each Vanblog theme is an independent Astro project that imports base
 # files via the `@vanblog/base/*` alias (resolved by
 # app/integrations/themes/index.mjs). The build must therefore run inside
-# the active theme directory. VANBLOG_ACTIVE_THEME selects which theme gets
-# compiled into the prod image; entrypoint.prod.sh compares it against site.activeTheme
-# at startup so operators cannot silently serve a stale theme.
+# each theme directory. Every theme under themes/ is compiled;
+# VANBLOG_ACTIVE_THEME only picks the startup default (see below).
 FROM workspace-deps AS astro-build
 ARG NPM_MIRROR
 ARG VANBLOG_ACTIVE_THEME=vanblog

@@ -5,28 +5,19 @@ title: Vanblog Theme 作者手册
 # Vanblog Theme 作者手册
 
 > **目标读者**：想写自己 theme 的人（或写 theme 的 AI agent）。
-> **概念模型**：平台层 / base 主题 / vanblog 主题 的概念区分见下方 §0（原 `theme-concepts.md`，已并入本文）。
+> **概念模型**：平台层 / base 主题 / vanblog 主题 的区分见 §0。
 >
-> **Spike 3 模型一句话**：每个 theme 是一个**独立的 Astro 项目**，通过 `@vanblog/base/*` alias 引用主仓库的 base 文件；要改写哪个 base 文件，就在 `src/base-overrides/<rel>` 放同路径文件。
+> **一句话模型**：每个 theme 是一个**独立的 Astro 项目**，页面在自己的 frontmatter 里取数、自己渲染；通过 `@vanblog/base/*` alias 引用主仓库的 base 文件，要改写哪个 base 文件，就在 `src/base-overrides/<rel>` 放同路径文件。
 
 ---
 
-## 0. 概念模型（原 theme-concepts.md）
-
-**一句话版本：**
+## 0. 概念模型
 
 - **平台层**（`app/`）：数据访问与渲染基础设施，不属于任何主题。
 - **base 主题**（`themes/base/`）：纯布局 + 简单颜色的 minimal 主题——验证后端能力、提供最基本的可读站点、兜底降级。
 - **vanblog 主题**（`themes/vanblog/`）：从 mereithhh 的 vanblog 项目迁移而来的完整视觉主题，**独立于 base 主题**，两个概念。
 
-**"builtin" 退役与新旧命名对照：**
-
-| 旧称呼                                    | 新称呼                  | 说明                                                                 |
-| ----------------------------------------- | ----------------------- | -------------------------------------------------------------------- |
-| `@vanblog/builtin/*` alias                | `@vanblog/base/*`       | 指向平台层（`app/src/<rel>`），先查主题的 `src/base-overrides/<rel>` |
-| `src/builtin-overrides/`                  | `src/base-overrides/`   | 主题局部覆盖平台层内容的目录                                         |
-| "builtin 源头"（`app/src/`）              | **平台层**（base 源头） | 只有基础设施 + base 布局，不含任何主题的视觉                         |
-| `pack.Builtins` / `builtinPacksDir`（Go） | 不变                    | Packs 的内置资源，与主题无关，维持原名                               |
+旧文档里的 `@vanblog/builtin/*`、`src/builtin-overrides/` 是改名前的写法，对应现在的 `@vanblog/base/*`、`src/base-overrides/`。「平台层」「base 源头」都指 `app/src/`。
 
 **心智模型（一句话记住）**：base 是地基，vanblog 是房子。地基验证能不能盖楼、提供最基本的结构；房子是从另一个项目整体搬来的成品——它们共享的只有"地块"（平台层）。
 
@@ -37,7 +28,7 @@ title: Vanblog Theme 作者手册
 3. [`@vanblog/base/*` alias 引用方式](#3-vanblogbase-alias-引用方式)
 4. [覆盖 base（base-overrides）](#4-覆盖-basebase-overrides)
 5. [S0/S1/S2 三层 API Surface](#5-s0s1s2-三层-api-surface)
-6. [模板契约清单（frontmatter 变量）](#6-模板契约清单frontmatter-变量)
+6. [页面与数据](#6-页面与数据)
 7. [禁区列表](#7-禁区列表)
 8. [升级流程](#8-升级流程)
 9. [完整最小 theme 示例](#9-完整最小-theme-示例)
@@ -49,83 +40,68 @@ title: Vanblog Theme 作者手册
 ## 1. Quick Start
 
 ```bash
-# 1. 从模板初始化（脚本会创建 themes/my-theme/ 目录）
+# 1. 从模板初始化（脚本把 themes/base 原样复制成 themes/my-theme/）
 node scripts/build/theme-init.mjs my-theme
 
 # 2. 进入 theme 项目
 cd themes/my-theme
 
-# 3. 安装依赖（pnpm workspace 会自动链接主仓库的 app/ 作为 base 源）
+# 3. 安装依赖（@vanblog/sdk 经 pnpm workspace 链接）
 pnpm install
 
 # 4. 启动 dev server（默认 http://localhost:4321）
 pnpm dev
 ```
 
-打开浏览器看到首页 = theme 已经跑起来了。`themes/base` 是官方最小模板，克隆后自带一套极简 public 页面（首页/文章/归档/时间轴/搜索/分类/标签/关于/404），页面直接通过 `@vanblog/base/*` alias 引用平台层（`app/src/`）的布局、lib、admin、api。
+打开浏览器看到首页 = theme 已经跑起来了。`themes/base` 是官方最小模板，克隆后自带一套极简 public 页面（首页/文章/归档/时间轴/搜索/分类/标签/关于/404），每个页面在自己的 frontmatter 里通过 `Astro.locals.pb` 取数，外层用平台层（`app/src/`）的布局和 lib。
 
 **下一步**：改首页布局 → 编辑 `themes/my-theme/src/pages/index.astro`；覆盖 base BaseLayout → 新建 `themes/my-theme/src/base-overrides/layouts/BaseLayout.astro`。
 
----
-
 ## 2. Theme 项目结构
 
-一个 theme 就是一个标准 Astro 项目，目录树（基于仓库根的绝对路径）：
+一个 theme 就是一个标准 Astro 项目。`themes/base/` 的目录树：
 
 ```
-themes/{name}/                       ← 单个 theme 的根
-├── astro.config.mjs                 ← 引用 themes() integration
-├── package.json                     ← 声明对主仓库的依赖
-├── theme.json                       ← REQUIRED: 主题元数据
+themes/base/
+├── astro.config.mjs                 ← 10 行，把路径交给 sharedAstroConfig()
+├── package.json
+├── theme.json                       ← 主题元数据
 ├── tsconfig.json
-├── public/                          ← 主题静态资源
-│   ├── screenshot.png               ← theme.json.screenshot 指向
-│   ├── favicon.ico
-│   └── fonts/
 └── src/
-    ├── pages/                       ← Astro 标准文件路由
-    │   ├── index.astro              ← 首页（thin shell 或完整重写）
-    │   ├── posts/
-    │   │   └── [id].astro           ← 文章页
+    ├── pages/                       ← Astro 标准文件路由，页面自己取数
+    │   ├── index.astro              ← 首页
+    │   ├── posts/[id].astro         ← 文章页
+    │   ├── post/[pathname].astro    ← 按自定义别名 301 跳到 /posts/<id>
     │   ├── archive.astro            ← 归档
     │   ├── timeline.astro           ← 时间轴
     │   ├── search.astro             ← 搜索
-    │   ├── categories/
-    │   │   ├── index.astro          ← 分类索引
-    │   │   └── [id].astro           ← 分类详情
-    │   ├── tags/
-    │   │   ├── index.astro          ← 标签索引
-    │   │   └── [id].astro           ← 标签详情
+    │   ├── categories/{index,[id]}.astro
+    │   ├── tags/{index,[id]}.astro
     │   ├── about.astro              ← 关于
+    │   ├── api/revalidate.ts        ← 缓存失效入口，别删（§7.1）
     │   └── 404.astro
     ├── layouts/
     │   └── PackPage.astro           ← REQUIRED: Pack 页面的 host
-    ├── components/                  ← theme 专属组件
-    ├── middleware.ts                ← REQUIRED: 可 re-export base
+    ├── middleware.ts                ← REQUIRED: 注入 Astro.locals.pb
     ├── live.config.ts               ← REQUIRED: 可空 collections
-    ├── env.d.ts
-    └── base-overrides/           ← ★ 覆盖 @vanblog/base/<rel>
-        ├── layouts/
-        ├── components/
-        ├── styles/
-        └── pages/                   ← ⚠️ 不能含 admin/、api/
+    ├── env.d.ts                     ← 虚拟模块的类型声明
+    └── base-overrides/              ← 覆盖 @vanblog/base/<rel>（base 自己只覆盖了 layouts/BaseLayout.astro）
 ```
 
-### 2.1 theme.json（REQUIRED）
+### 2.1 theme.json
 
-```json
-{
-  "name": "my-theme",                              ← 必须与目录名一致
-  "label": "我的主题",                              ← 用户可见的显示名
-  "version": "1.0.0",
-  "author": "你的名字 <email@example.com>",
-  "description": "一句话描述这个主题",
-  "screenshot": "./public/screenshot.png",
-  "homepage": "https://github.com/.../my-theme"
-}
-```
+`name` 是唯一必填项：构建时 `themes/shared-config.mjs` 的 `resolveThemeName()` 读它。主题按目录名登记（`site.activeTheme` 填的是目录名），所以 `name` 要和目录名一致。
 
-> `name` 是主仓库 `site.activeTheme` 字段要填的值——admin 改这个字段切换主题。
+其余字段都是可选的，`themes/base/theme.json` 可以直接照抄。代码里会读到的只有这几个：
+
+| 字段                                               | 用途                                                                   |
+| -------------------------------------------------- | ---------------------------------------------------------------------- |
+| `label`                                            | 后台「站点配置 → 外观」里显示的名字                                   |
+| `version` / `author` / `description` / `screenshot` | 主题卡片上的元信息                                                     |
+| `recommendedPalette`                               | 站点没选调色盘时，这个主题默认用哪个                                 |
+| `vanblogCompatibility`                             | 兼容性声明，如 `"^1"`。theme host 加载时校验主版本，不匹配就拒绝加载；缺省不限制 |
+| `paletteMigrationMode`                             | 字段能写，对应的迁移逻辑没有实现（[theme-host-design.md](../internal/theme-host-design.md) §6.2） |
+| `settings`                                         | 主题可配置项，见下                                                     |
 
 #### settings（可选）——主题可配置项
 
@@ -166,57 +142,23 @@ const subtitle = postMetaString(post?.meta, 'subtitle');
 
 注意：密码锁定文章对匿名读者的 `meta` 与 `content` 一同遮蔽（`internal/article/enrich.go`）——不要把解锁前的关键信息放进去。
 
-### 2.2 package.json（最小示例）
+### 2.2 package.json
 
-```json
-{
-  "name": "@vanblog/theme-my-theme",
-  "version": "1.0.0",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "dev": "astro dev",
-    "build": "astro build",
-    "preview": "astro preview",
-    "check": "astro check"
-  },
-  "dependencies": {
-    "astro": "^6.0.0",
-    "@vanblog/sdk": "workspace:*"
-  }
-}
-```
+脚手架复制过来的就是 `themes/base/package.json`，一般不用改。`@vanblog/sdk` 经 pnpm workspace 链接；`@vanblog/base/*` alias 不用写进 dependencies，由 `themes()` integration 在 Vite plugin 层解析。
 
-主仓库通过 pnpm workspace 暴露 `@vanblog/sdk`；`@vanblog/base/*` alias 不需要写进 dependencies，由 `themes()` integration 在 Vite plugin 层解析。
+### 2.3 astro.config.mjs
 
-### 2.3 astro.config.mjs（最小示例）
-
-```js
-import { defineConfig } from "astro/config";
-import themesIntegration from "../../app/integrations/themes/index.mjs";
-import packsIntegration from "../../app/integrations/packs/index.mjs";
-
-export default defineConfig({
-  integrations: [
-    themesIntegration({
-      themeSrcDir: "./src", // 当前 theme 的 src/
-      mainAppSrcDir: "../../app/src", // 主仓库 base 源头
-    }),
-    packsIntegration({
-      themePage: "./src/layouts/PackPage.astro", // 让 Pack 路由用 theme 的 host
-    }),
-  ],
-});
-```
+`themes/base/astro.config.mjs` 全文 10 行：算出 `themeName`、`themeSrcDir`、`mainAppSrcDir`、`themePackPage` 四个参数，交给 `themes/shared-config.mjs` 的 `sharedAstroConfig()`。`output`、adapter、缓存规则、Vite 选项和 `themes()` / `packs()` 两个 integration 都写在 `sharedAstroConfig` 里，所有主题共用，不用在自己的配置里重复。需要额外 integration（vanblog 主题的 `react()`）时传 `extraIntegrations` 参数。
 
 ### 2.4 必须存在的文件
 
-| 文件                         | 为什么必须                                             | 最小内容                                                    |
-| ---------------------------- | ------------------------------------------------------ | ----------------------------------------------------------- |
-| `src/middleware.ts`          | Astro 项目要求；base 页面通过 `Astro.locals.pb` 拿数据 | `export { onRequest } from '@vanblog/base/middleware';`     |
-| `src/live.config.ts`         | Astro Live Collections 注册                            | `export const collections = {};`（可空）                    |
-| `src/layouts/PackPage.astro` | Pack 页面（`/p/<pack>`）必须有 host                    | 见 [§9.4](#94-packpageastro-必须提供)                       |
-| `src/env.d.ts`               | TypeScript 引用类型                                    | `/// <reference path="../.astro/types.d.ts" />`（脚本生成） |
+| 文件 | 为什么必须 | base 里长什么样 |
+| --- | --- | --- |
+| `src/middleware.ts` | 给每个请求注入 `Astro.locals.pb` 等字段 | 三行：`import { createVanblogMiddleware } from '@vanblog/sdk/server'` 加 `export const onRequest = createVanblogMiddleware()` |
+| `src/live.config.ts` | Astro Live Collections 注册 | `export const collections = {};`（可空） |
+| `src/layouts/PackPage.astro` | Pack 页面（`/p/<pack>`）必须有 host | 见 [§9.4](#94-packpageastro-必须提供) |
+| `src/pages/api/revalidate.ts` | 缓存失效入口，Go 层直连 Astro 调用 | 一行：`export * from '@vanblog/base/pages/api/revalidate.ts'` |
+| `src/env.d.ts` | `@vanblog/base/*` 与 `vanblog:theme` 的类型声明，外加 `Astro.locals` 的类型 | 原样保留 |
 
 ---
 
@@ -231,34 +173,45 @@ theme 永远用 `@vanblog/base/<rel>` 引用 base，**不要相对路径跨进 `
 
 ```astro
 ---
-// themes/my-theme/src/pages/index.astro
+// themes/base/src/pages/index.astro（节选）
 import BaseLayout from '@vanblog/base/layouts/BaseLayout.astro';
-import PostCard from '@vanblog/base/components/PostCard.astro';
+import { getPage } from '@vanblog/sdk';
+
+const pb = Astro.locals.pb;
+const page = getPage(Astro.url.searchParams);
+const result = await pb.vanblog.posts.listPublished(page, 10).catch(() => null);
+const posts = result?.items ?? [];
 ---
-<BaseLayout title="首页">
-  {posts.map(p => <PostCard post={p} mode="list" />)}
+<BaseLayout title="首页" path="/">
+  <ul>
+    {posts.map((p) => (
+      <li><a href={`/posts/${p.id}`}>{p.title}</a></li>
+    ))}
+  </ul>
 </BaseLayout>
 ```
 
+base 里给主题用的布局只有三个：`layouts/BaseLayout.astro`、`layouts/PackPage.astro`、`layouts/partials/Head.astro`。`app/src/components/` 下是 admin 和编辑器用的组件，主题一般用不到。
+
 ### 3.2 引用 base 样式
+
+base 只有一个样式文件 `app/src/styles/global.css`（Tailwind 入口，调色盘变量也定义在这里）：
 
 ```astro
 ---
-// 在任意 .astro 文件顶部
 import '@vanblog/base/styles/global.css';
-import '@vanblog/base/styles/markdown.css';
 ---
 ```
 
-### 3.3 引用 base 工具函数（如果有）
+变量有两套：`--color-bg`、`--color-text`、`--color-accent`、`--color-border` 是基础值；`--bg`、`--text`、`--accent`、`--border` 跟着明暗切换。写样式用 `var(--color-*)`，不要硬编码颜色。
+
+### 3.3 引用 SDK 函数
 
 ```ts
-// themes/my-theme/src/components/MyCard.astro
-import { fmtDate } from "@vanblog/sdk"; // ← SDK 走 @vanblog/sdk，不是 @vanblog/base
-import { safe } from "@vanblog/base/lib/safe"; // ← 内部工具走 @vanblog/base/lib/...
+import { fmtDate, stripMarkdown, getPage, safe } from '@vanblog/sdk'; // 公开 API 都从 SDK 出
 ```
 
-> **注意**：公开 API（`fmtDate`、`stripMarkdown`、`safe`、`pb.vanblog.*`）走 `@vanblog/sdk`，是 S0 契约层；`@vanblog/base/lib/*` 是 S2 内部层，**无稳定性保证**，升级时自负。
+`@vanblog/base/lib/*` 是 S2 内部层，**无稳定性保证**。base 主题的文章页从 `@vanblog/base/lib/markdown/renderer` 取 `renderMarkdown` 就是一处 S2 依赖——`override_check` 只看 `src/base-overrides/`，这类 import 不在报告里，升级后要自己 grep 一遍。
 
 ### 3.4 alias 解析规则（重要）
 
@@ -267,7 +220,7 @@ import { safe } from "@vanblog/base/lib/safe"; // ← 内部工具走 @vanblog/b
 | `import '@vanblog/base/layouts/BaseLayout.astro'` + 无 override                                        | `app/src/layouts/BaseLayout.astro`            |
 | `import '@vanblog/base/layouts/BaseLayout.astro'` + `src/base-overrides/layouts/BaseLayout.astro` 存在 | `src/base-overrides/layouts/BaseLayout.astro` |
 | `import '@vanblog/base/pages/api/revalidate'`                                                          | **永远解析到 `app/src/`，禁止覆盖**（见 §7）  |
-| `import '@vanblog/base/lib/markdown.ts'`                                                               | **永远解析到 `app/src/`，禁止覆盖**           |
+| `import '@vanblog/base/lib/markdown/renderer'`                                                         | **永远解析到 `app/src/`，禁止覆盖**           |
 
 ---
 
@@ -284,96 +237,50 @@ import { safe } from "@vanblog/base/lib/safe"; // ← 内部工具走 @vanblog/b
 | **覆盖是 opt-in**     | 只覆盖你想改的；其余 import 自动落到 base                                                                                  |
 | **覆盖会被 HMR 监听** | 改 override 文件 → 即时热更                                                                                                |
 
-### 4.2 例子 1：给 BaseLayout 加自定义 banner
+### 4.2 例子：覆盖 BaseLayout
 
-base 的 `app/src/layouts/BaseLayout.astro` 长这样（简化）：
+`app/src/layouts/BaseLayout.astro` 接收 5 个 props：`title`、`description`、`site`、`post`、`path`（后四个可选）。覆盖它时：
 
-```astro
----
-const { title } = Astro.props;
----
-<html>
-  <head><title>{title}</title></head>
-  <body><slot /></body>
-</html>
-```
+- 5 个 props 原样保留（S1 契约）。
+- `<head>` 交给平台层的 `@vanblog/base/layouts/partials/Head.astro`。FOUC 防护脚本、palette.css、OG/canonical、pack 注入的 CSS/JS 都在这个组件里，自己重写 `<head>` 会漏。
+- 只改 `<body>`。
 
-theme 想在所有页面顶部加一个 banner。**新建** `themes/my-theme/src/base-overrides/layouts/BaseLayout.astro`：
+`themes/base/src/base-overrides/layouts/BaseLayout.astro` 就是这么写的，从它复制开始改最省事。比如给所有页面顶部加一条 banner：
 
 ```astro
----
-import '@vanblog/base/styles/global.css';
-const { title } = Astro.props;
----
-<html>
-  <head><title>{title}</title></head>
-  <body>
-    <header class="theme-banner">✨ 我的主题</header>
-    <slot />
-  </body>
-</html>
+<!-- themes/my-theme/src/base-overrides/layouts/BaseLayout.astro（节选，<Head /> 那段不动） -->
+<header class="theme-banner">我的主题</header>
+<header>
+  <a href="/">{siteName}</a>
+  <!-- nav 照旧 -->
+</header>
 
 <style>
 .theme-banner {
   padding: 0.5rem 1rem;
-  background: var(--color-accent, #0070f3);
+  background: var(--color-accent);
   color: white;
   text-align: center;
 }
 </style>
 ```
 
-保存后所有页面顶部自动出现 banner——因为 base 页面都 `import BaseLayout from '@vanblog/base/layouts/BaseLayout.astro'`，alias 解析到这个 override 文件。
+保存后所有页面顶部都出现 banner——base 的页面都 `import BaseLayout from '@vanblog/base/layouts/BaseLayout.astro'`，alias 解析到这份 override。admin、login、setup 不受影响，它们在独立的 admin SSR app 里（§6.4）。
 
-### 4.3 例子 2：覆盖 PostCard 组件
+### 4.3 例子：改调色盘变量
 
-base 的 `app/src/components/PostCard.astro` 接受 `post` 和 `mode` props（S1 契约）。theme 想改卡片样式：
+`app/src/styles/global.css` 定义了调色盘变量。想改其中几个，两条路：
 
-```astro
----
-// themes/my-theme/src/base-overrides/components/PostCard.astro
-const { post, mode = 'list' } = Astro.props;
----
-<article class={`card card--${mode}`}>
-  <h3><a href={`/posts/${post.id}`}>{post.title}</a></h3>
-  <time>{new Date(post.created).toLocaleDateString()}</time>
-  {mode === 'list' && <p>{post.excerpt}</p>}
-</article>
-
-<style>
-.card {
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  padding: 1rem;
-  margin-bottom: 1rem;
-  transition: transform 0.2s;
-}
-.card:hover { transform: translateY(-2px); }
-</style>
-```
-
-> **S1 契约提醒**：`post` 和 `mode` 是 S1 props，**必须保留**（不能改名、不能改类型语义）。可以加新 props（必须 optional + 有默认值）。详见 [§5](#5-s0s1s2-三层-api-surface)。
-
-### 4.4 例子 3：覆盖全局样式
-
-base 的 `app/src/styles/global.css` 定义了 CSS 变量。theme 想覆盖某个变量但保留其他：
+**不覆盖文件**：`global.css` 照常引用，在主题自己的布局里再引一份只写覆盖值的 css，后引的赢。
 
 ```css
-/* themes/my-theme/src/base-overrides/styles/global.css */
-@import "@vanblog/base/styles/global.css"; /* ← 这样写会递归指向自己！*/
-
-/* 正确做法：直接复制 base 的 global.css 内容，然后改 */
+/* themes/my-theme/src/styles/overrides.css */
 :root {
-  --color-bg: #fafafa;
-  --color-text: #1a1a1a;
   --color-accent: #ff6b6b;
-  --font-sans: "Inter", system-ui, sans-serif;
-  --max-width: 720px;
 }
-/* ...其余 base 变量原样复制... */
 ```
 
-> ⚠️ **覆盖 CSS 文件时不能用 `@import` 引用被覆盖的同名文件**——那会递归指向自己。要么完整复制 base 的 CSS 然后改，要么把覆盖拆成两个文件（覆盖 `global.css` 时只写新增变量，base 那份在 `app/src/styles/global.css` 不动，通过 `@vanblog/base/styles/base.css` 引用——如果 base 拆分了的话）。
+**覆盖文件**：在 `src/base-overrides/styles/global.css` 放一份完整的 css。这时不能在里面 `@import "@vanblog/base/styles/global.css"`——alias 会解析到它自己，形成递归；要把 base 那份整份复制过来再改。
 
 ---
 
@@ -385,94 +292,101 @@ base 升级时哪些改动安全、哪些会破坏 theme？按"距 theme 作者�
 
 ### 5.1 S0 契约层（永远稳定）
 
-| 类型                     | 示例                                                                                                           | 稳定性保证                                              |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| **frontmatter 变量名**   | `posts`、`post`、`site`、`pb`、`totalPages`、`page`                                                            | 永远不删、不改语义；新增字段允许（必须 optional）       |
-| **SDK 函数签名**         | `pb.vanblog.posts.listPublished(page, perPage)`、`stripMarkdown(content, len)`、`fmtDate(ts)`、`safe(fn, key)` | 参数名/顺序/返回类型不变；新增参数必须 optional         |
-| **PB collection 字段名** | `posts.title`、`posts.content`、`posts.created`、`posts.tags`、`posts.category`                                | 与 `vault/pb_migrations/*.go` 锁定，破坏需 major + 迁移 |
+| 类型                     | 示例                                                                                                              | 稳定性保证                                        |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| **`Astro.locals` 字段**  | `pb`、`pbUrl`、`getSite()`、`getThemeSettings()`                                                                  | 永远不删、不改语义；新增字段允许                  |
+| **SDK 导出**             | `pb.vanblog.posts.listPublished(page, perPage)`、`stripMarkdown(md, max)`、`getPage(searchParams)`、`safe(fn, key)` | 参数名/顺序/返回类型不变；新增参数必须 optional   |
+| **PB collection 字段名** | `posts.title`、`posts.content`、`posts.created`、`posts.tags`、`posts.category`                                   | 与 `vault/pb_migrations/*.go` 锁定，破坏需 major + 迁移 |
 
-**theme 该怎么用 S0**：放心依赖，base 升级不会炸。对应 PHP CMS 的 `the_title()` / `$this->title()`。
+**theme 该怎么用 S0**：放心依赖，base 升级不会炸。
 
 ```astro
 ---
-// ✅ 安全：依赖 S0 frontmatter 变量
-const { posts, totalPages, page } = Astro.props;
-// ✅ 安全：依赖 S0 SDK 函数
-import { fmtDate, stripMarkdown } from '@vanblog/sdk';
+// ✅ 安全：依赖 S0 的 Astro.locals 与 SDK
+import { getPage } from '@vanblog/sdk';
+
+const pb = Astro.locals.pb;
+const posts = await pb.vanblog.posts.listPublished(getPage(Astro.url.searchParams), 10);
 ---
 ```
 
 ### 5.2 S1 组件 API 层（语义稳定，可加不可减）
 
-| 类型                   | 示例                                                                   | 稳定性保证                                                                                                                  |
-| ---------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| **base 组件 props 名** | `BaseLayout.title`、`PostCard.post`、`PostCard.mode`、`PackPage.title` | 可加新 props（必须 optional + 合理默认）；**不可删旧 props**；不可改 prop 类型语义（`string` 不能变 `string \| undefined`） |
-| **组件 import 路径**   | `@vanblog/base/layouts/BaseLayout.astro`                               | alias 路径不变；文件位置可在 `app/src/` 内部移动                                                                            |
+| 类型                 | 示例                                                         | 稳定性保证                                                                                             |
+| -------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| **base 组件 props 名** | `BaseLayout.title / description / site / post / path`        | 可加新 props（必须 optional + 合理默认）；**不可删旧 props**；不可改 prop 类型语义（`string` 不能变 `string \| undefined`） |
+| **组件 import 路径** | `@vanblog/base/layouts/BaseLayout.astro`                     | alias 路径不变；文件位置可在 `app/src/` 内部移动                                                       |
 
 **theme 该怎么用 S1**：覆盖组件时保留所有现有 props 的名字和类型；可以加新 props 但要给默认值。
 
 ```astro
 ---
-// themes/my-theme/src/base-overrides/components/PostCard.astro
-// ✅ 保留 S1 props：post, mode
-// ✅ 加新 props：variant（optional + 有默认值）
-const { post, mode = 'list', variant = 'default' } = Astro.props;
+// ✅ 保留 S1 props：title, description, site, post, path
+// ✅ 加新 props：banner（optional + 有默认值）
+const { title, description, site, post, path, banner = '' } = Astro.props;
 ---
 ```
 
 ### 5.3 S2 内部实现层（无保证，theme 自负）
 
-| 类型                  | 示例                                                     | 稳定性保证                          |
-| --------------------- | -------------------------------------------------------- | ----------------------------------- |
-| **组件内部 DOM 结构** | `<div class="post-card__inner">` 的层级                  | 无保证，theme 不应依赖具体 class 名 |
-| **CSS class 名**      | `.post-card`、`.btn-primary`、`.header__nav`             | 无保证，升级可能改名                |
-| **内部 helper 函数**  | `app/src/lib/markdown.ts` 内的私有函数                   | 无保证                              |
-| **组件嵌套结构**      | PostCard 是否包了 `<article>`；BaseLayout 是否含 `<nav>` | 无保证                              |
+| 类型             | 示例                                                         | 稳定性保证                   |
+| ---------------- | ------------------------------------------------------------ | ---------------------------- |
+| **组件内部 DOM** | 平台 BaseLayout 的 `<header>` 里有哪些链接                    | 无保证，theme 不应依赖       |
+| **CSS class 名** | 平台布局上的 `container-page` 这类 class                      | 无保证，升级可能改名         |
+| **内部模块**     | `app/src/lib/` 下的所有文件（`markdown/`、`pack-frontend` 等） | 无保证                       |
 
 **theme 该怎么用 S2**：**尽量别依赖**。如果你的 override 复制了 base 组件源码然后改 class 名，base 升级时你需要跑轻量 `override_check`（admin 的 MCP 端点 `GET /api/vanblog/mcp/override_check?theme=<name>`，或直接 `node scripts/check/override-check.mjs themes/<name>`，见 [§11](#11-mcp-tools)）看报告，手动适配。
 
-```astro
----
-// ❌ 危险：依赖 S2 内部 class 名
-import '@vanblog/base/components/PostCard.astro';
----
-<!-- 假设 base 的 PostCard 输出 .post-card__inner，升级可能改名 -->
-<div class="wrapper">
-  <div class="post-card__inner">...</div>   <!-- ← 这个 class 名无保证 -->
-</div>
+```css
+/* ❌ 危险：依赖 S2 内部 class 名 */
+.container-page { max-width: 960px; } /* 平台布局的 class，升级可能改名 */
 ```
 
 ### 5.4 升级时的破坏性判断
 
-| 你的 override 依赖的层                         | base 升级时                                   | 你需要做什么                                                  |
-| ---------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------- |
-| 只依赖 S0                                      | 不会炸                                        | 无需做事                                                      |
-| 依赖 S1（覆盖 base 组件，保留 props）          | 极少炸（除非 base 删了 prop，这违反 S1 契约） | 跑 `override_check` 看一眼（见 [§11](#11-mcp-tools)）         |
+| 你的 override 依赖的层                         | base 升级时                                   | 你需要做什么                                              |
+| ---------------------------------------------- | --------------------------------------------- | --------------------------------------------------------- |
+| 只依赖 S0                                      | 不会炸                                        | 无需做事                                                  |
+| 依赖 S1（覆盖 base 组件，保留 props）          | 极少炸（除非 base 删了 prop，这违反 S1 契约） | 跑 `override_check` 看一眼（见 [§11](#11-mcp-tools)）     |
 | 依赖 S2（复制源码改 class、依赖内部 DOM 结构） | 可能炸                                        | 必须跑 `override_check` + 手动适配（见 [§11](#11-mcp-tools)） |
+
+> `override_check` 报告里的「S0 contract drift」指的是丢了 base 的 prop，也就是本节的 S1。脚本把这个契约面叫 S0，和这里的编号不一致，看报告时对上即可。
 
 ---
 
-## 6. 模板契约清单（frontmatter 变量）
+## 6. 页面与数据
 
-每个 base 页面在 frontmatter 里拿到一组固定变量（S0 契约）。theme 的 `src/pages/<same-path>.astro` 必须消费这些变量——可以重组布局，不能改变量名。
+base 页面没有「注入好的 frontmatter 变量」这回事：每个页面在自己的 frontmatter 里通过 `Astro.locals.pb` 取数，然后渲染。theme 的页面是 theme 自己的文件，想改哪个页面，就从 `themes/base/src/pages/` 复制过来改。
 
-### 6.1 Public 页面（路径前缀 `pages/`，被 BaseLayout 包裹）
+### 6.1 `Astro.locals`
 
-| 页面路径                       | frontmatter 契约变量                                                              |
-| ------------------------------ | --------------------------------------------------------------------------------- |
-| `pages/index.astro`            | `posts: PostExpand[]`, `totalPages: number`, `page: number`                       |
-| `pages/posts/[id].astro`       | `post: Post \| null`, `html: string \| null`, `id: string`, `site: Site`          |
-| `pages/archive.astro`          | `posts: Post[]`, `years: number[]`                                                |
-| `pages/timeline.astro`         | `entries: TimelineEntry[]`                                                        |
-| `pages/search.astro`           | `q: string`, `results: SearchResult[]`                                            |
-| `pages/categories/index.astro` | `categories: Category[]`                                                          |
-| `pages/categories/[id].astro`  | `category: Category`, `posts: PostExpand[]`, `totalPages: number`, `page: number` |
-| `pages/tags/index.astro`       | `tags: Tag[]`                                                                     |
-| `pages/tags/[id].astro`        | `tag: Tag`, `posts: PostExpand[]`, `totalPages: number`, `page: number`           |
-| `pages/about.astro`            | `site: Site`, `html: string`, `updatedAt: string`                                 |
-| `pages/404.astro`              | （无）                                                                            |
+四个字段都由 `src/middleware.ts`（`createVanblogMiddleware()`，实现在 `sdk/src/server.ts`）在每个请求上注入，类型声明在 `themes/base/src/env.d.ts`：
 
-### 6.2 Pack 页面（`packs/*/pages/index.astro`，不是 theme 的页面）
+| 字段                 | 类型                                    | 用途                                                                                   |
+| -------------------- | --------------------------------------- | -------------------------------------------------------------------------------------- |
+| `pb`                 | `VanblogClient`                         | SDK client。`pb.vanblog.*` 是业务接口，`pb.collection('<name>')` 是 pb 原生 CRUD      |
+| `pbUrl`              | `string`                                | PocketBase 地址                                                                        |
+| `getSite()`          | `Promise<Partial<Site> \| null>`        | 站点配置（`site` 表那一行）                                                            |
+| `getThemeSettings()` | `Promise<Record<string, unknown>>`      | 当前主题的设置值，也就是 `theme.json` 里 `settings` 声明的那些项                       |
+
+### 6.2 base 页面各取什么
+
+| 页面                                     | 取数                                                                                 |
+| ---------------------------------------- | ------------------------------------------------------------------------------------ |
+| `index.astro`                            | `pb.vanblog.posts.listPublished(page, 10)`，每页 10 篇                               |
+| `posts/[id].astro`                       | `pb.collection('posts').getOne(id)`，再用 `renderMarkdown` 渲染正文                   |
+| `post/[pathname].astro`                  | 按自定义别名查 `posts`，301 到 `/posts/<id>`；未发布或私有返回 404                     |
+| `archive.astro`                          | `pb.vanblog.posts.listPublished(1, 500, { sort: '-created' })`                        |
+| `timeline.astro`                         | `pb.vanblog.timeline.list()`                                                         |
+| `search.astro`                           | `pb.vanblog.search.query(q, { limit: 30 })`                                          |
+| `categories/index.astro`、`tags/index.astro` | `pb.collection('categories')` / `pb.collection('tags')` 的 `getFullList()`        |
+| `categories/[id].astro`、`tags/[id].astro` | 先取分类/标签本身，再 `listPublished(1, 100, { category 或 tag, sort: '-created' })` |
+| `about.astro`                            | `Astro.locals.getSite()`                                                             |
+| `404.astro`                              | 不取数                                                                               |
+
+取数都做了容错（`.catch(() => …)` 或 try/catch）：PocketBase 不通时页面渲染成空列表，不是 500。
+
+### 6.3 Pack 页面（`packs/*/pages/index.astro`，不是 theme 的页面）
 
 Pack 页面（如 `/p/bookmarks`）必须用 theme 提供的 PackPage host 包裹：
 
@@ -489,38 +403,9 @@ const { items } = Astro.props;
 
 theme 必须提供 `src/layouts/PackPage.astro`（或 `src/base-overrides/layouts/PackPage.astro`），详见 [§9.4](#94-packpageastro-必须提供)。
 
-### 6.3 Admin 页面（独立 admin SSR app，**不随主题编译**）
+### 6.4 Admin 页面（独立 admin SSR app，**不随主题编译**）
 
 admin / login / setup 是 control plane，由**独立的 admin SSR app**（`app/`，构建产物 `app/dist`）服务，theme host 在 `/admin`、`/login`、`/setup` 特判转发到该 app。**theme 不提供、也不覆盖 admin 页面**——它们甚至不存在于主题构建产物里，因此主题构建更轻。主题作者无需关心 admin 的实现与契约。
-
-### 6.4 frontmatter 变量的标准消费模式
-
-```astro
----
-// themes/my-theme/src/pages/index.astro
-import BaseLayout from '@vanblog/base/layouts/BaseLayout.astro';
-import PostCard from '@vanblog/base/components/PostCard.astro';
-import { fmtDate } from '@vanblog/sdk';
-
-// S0 契约变量：posts, totalPages, page
-const { posts, totalPages, page } = Astro.props;
----
-<BaseLayout title="首页">
-  <main class="post-list">
-    {posts.map(p => <PostCard post={p} mode="list" />)}
-  </main>
-
-  {totalPages > 1 && (
-    <nav class="pagination">
-      {page > 1 && <a href={`/?page=${page - 1}`}>上一页</a>}
-      <span>{page} / {totalPages}</span>
-      {page < totalPages && <a href={`/?page=${page + 1}`}>下一页</a>}
-    </nav>
-  )}
-</BaseLayout>
-```
-
-> **frontmatter 变量从哪来**：base 的 `app/src/pages/index.astro` 通过 `live.config.ts` 注册的 Live Collection 在 frontmatter 注入这些变量。theme 的同名页面也会被 Astro 注入同样的变量——这是 S0 契约的运行时保证。
 
 ---
 
@@ -539,26 +424,17 @@ const { posts, totalPages, page } = Astro.props;
 
 ### 7.1 theme 必须自己提供（但不是 override）
 
-以下文件 theme **必须**在 `src/` 里有一份（不在 `base-overrides/` 里），Astro 项目才能跑：
+下面这些文件 theme 必须在 `src/` 里有一份。放进 `src/base-overrides/` 会被上面的规则拒绝。
 
-| 文件                 | 最小内容                                                | 说明                                            |
-| -------------------- | ------------------------------------------------------- | ----------------------------------------------- |
-| `src/middleware.ts`  | `export { onRequest } from '@vanblog/base/middleware';` | re-export base，让 `Astro.locals.pb` 可用       |
-| `src/live.config.ts` | `export const collections = {};`                        | 可空；theme 想加自己的 Live Collection 在这里加 |
+| 文件                         | 内容                                                                 | 说明                                                           |
+| ---------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `src/middleware.ts`          | 见 [§2.4](#24-必须存在的文件)                                        | 注入 `Astro.locals.*`                                          |
+| `src/live.config.ts`         | `export const collections = {};`                                     | 可空；theme 想加自己的 Live Collection 在这里加                |
+| `src/pages/api/revalidate.ts` | `export * from '@vanblog/base/pages/api/revalidate.ts';`             | 缓存失效入口。内容变更后 Go 层直连 Astro 进程调它，删了缓存就不刷新 |
 
-这两个文件**在 theme 的 `src/` 里**，不在 `src/base-overrides/` 里。区别：
+### 7.2 主仓库里不能动的目录
 
-- `src/middleware.ts` = Astro 项目的入口文件，theme 必须自己有
-- `src/base-overrides/middleware.ts` = 覆盖 base 的 middleware 给别人 import，**禁止**
-
-### 7.2 主仓库内 agent/theme 不能碰的目录
-
-```
-app/src/             ← base 源头，由 vanblog 维护者管理
-sdk/src/             ← SDK 源码
-vault/               ← Go 后端
-vault/pb_migrations/ ← 数据库迁移（已锁定）
-```
+见根目录 `AGENTS.md` 的「禁区（不要改）」。
 
 ---
 
@@ -566,7 +442,7 @@ vault/pb_migrations/ ← 数据库迁移（已锁定）
 
 theme 作者 pull 主仓库后，base 自动更新（alias 解析到新的 `app/src/`）。**绝大多数升级不会炸 theme**，因为：
 
-- 你的 `src/pages/*.astro` 只依赖 S0 frontmatter 变量（永远稳定）
+- 你的 `src/pages/*.astro` 只依赖 S0（`Astro.locals`、SDK、collection 字段），这部分永远稳定
 - 你的 `src/base-overrides/` 如果只覆盖 S1（保留 props），base 加新 props 也不影响你
 - 只有当你的 override 依赖 S2（复制源码改 class 名、依赖内部 DOM 结构）时，才可能炸
 
@@ -575,16 +451,16 @@ theme 作者 pull 主仓库后，base 自动更新（alias 解析到新的 `app/
 ```bash
 # 1. 拉主仓库
 cd /path/to/vanblog
-git pull origin main
+git pull origin main-go
 
 # 2. 在主仓库根目录跑轻量 override_check（静态对比，不依赖 git 历史）
 node scripts/check/override-check.mjs themes/my-theme app/src
 # 或通过 admin 的 MCP 端点（admin-only）：
 #   GET /api/vanblog/mcp/override_check?theme=my-theme
 # 输出：ORPHANED / REVIEW / OK 分组报告；REVIEW 的 .astro/.ts/.tsx 若
-#       frontmatter 与 base 不一致，会额外标注 S0 frontmatter drift（见 §11）
+#       丢了 base 的 prop，会额外标注 S0 contract drift（即 §5 的 S1）
 
-# 3. 根据 diff 报告修复（通常只需要改几个 class 名）
+# 3. 根据报告修复（通常只需要改几个 class 名）
 # 4. dev 预览 + build 验证
 pnpm dev
 pnpm build
@@ -605,25 +481,24 @@ diff themes/my-theme/src/base-overrides/layouts/BaseLayout.astro \
 
 重点看：
 
-- **S0 破坏**：frontmatter 变量名变了？SDK 函数签名变了？（极少见，会写在 CHANGELOG）
+- **S0 破坏**：`Astro.locals` 字段名变了？SDK 函数签名变了？（极少见，会写在 CHANGELOG）
 - **S1 破坏**：base 删了某个 prop？改了 prop 类型？（违反契约，应该报 bug）
 - **S2 差异**：DOM 结构、class 名变了？（你自己适配）
 
 ### 8.3 升级检查清单
 
-| 检查项                             | 怎么做                                                                         |
-| ---------------------------------- | ------------------------------------------------------------------------------ |
-| theme 还能 build                   | `pnpm build` 不报错                                                            |
-| 首页/文章页/归档正常渲染           | dev 模式逐个点一遍                                                             |
-| 覆盖的 BaseLayout 没破坏 base 页面 | 看 admin 页面（admin 也用 BaseLayout，如果你的 override 破坏了它会有视觉异常） |
-| Pack 页面（`/p/<pack>`）还能用     | 访问 `/p/bookmarks` 看 PackPage host 正常                                      |
-| Palette 切换不影响 theme           | admin 改 `site.palette`，theme 的 CSS 变量应该跟着变                           |
+| 检查项                     | 怎么做                                                               |
+| -------------------------- | -------------------------------------------------------------------- |
+| theme 还能 build           | `pnpm build` 不报错                                                  |
+| 首页/文章页/归档正常渲染   | dev 模式逐个点一遍                                                   |
+| Pack 页面（`/p/<pack>`）还能用 | 访问 `/p/bookmarks` 看 PackPage host 正常                        |
+| Palette 切换不影响 theme   | admin 改 `site.palette`，theme 的 CSS 变量应该跟着变                |
 
 ---
 
 ## 9. 完整最小 theme 示例
 
-从空 theme 开始，覆盖首页 + 加自定义组件，演示完整流程。
+从 `themes/base` 起步，改首页、加自定义组件、覆盖 BaseLayout，走一遍完整流程。
 
 ### 9.1 初始化
 
@@ -631,57 +506,37 @@ diff themes/my-theme/src/base-overrides/layouts/BaseLayout.astro \
 node scripts/build/theme-init.mjs my-theme
 cd themes/my-theme
 pnpm install
-pnpm dev   # 此时所有页面都是 thin shell，re-export base
+pnpm dev   # 此时和 themes/base 一模一样，所有页面已经能跑
 ```
 
 ### 9.2 项目结构（初始化后）
 
-```
-themes/my-theme/
-├── astro.config.mjs
-├── package.json
-├── theme.json
-├── tsconfig.json
-├── public/
-│   └── screenshot.png
-└── src/
-    ├── pages/                    ← thin shells（re-export base）
-    │   ├── index.astro           ← export { default } from '@vanblog/base/pages/index.astro';
-    │   ├── posts/[id].astro
-    │   ├── ...（其余 25 个页面）
-    │   └── 404.astro
-    ├── layouts/
-    │   └── PackPage.astro        ← REQUIRED
-    ├── components/               ← 空
-    ├── middleware.ts             ← export { onRequest } from '@vanblog/base/middleware';
-    ├── live.config.ts            ← export const collections = {};
-    ├── env.d.ts
-    └── base-overrides/        ← 空（先不覆盖任何东西）
-```
+就是 `themes/base/` 的原样拷贝，脚本只动了 `theme.json`（改 `name` 和 `label`）。`src/pages/` 下是 12 个完整页面加一个 `api/revalidate.ts`，不存在「空壳」——每个页面都自己取数，想改哪个就改哪个。
 
-### 9.3 覆盖首页布局
+### 9.3 改首页
 
-把 `src/pages/index.astro` 从 thin shell 改成完整页面：
+`src/pages/index.astro` 的 frontmatter 已经取好了 `posts`、`totalPages`、`page`，模板部分现在是一个 `<ul>` 列表。把它换成网格，再插入一个自定义组件：
 
 ```astro
 ---
 // themes/my-theme/src/pages/index.astro
 import BaseLayout from '@vanblog/base/layouts/BaseLayout.astro';
-import { fmtDate } from '@vanblog/sdk';
+import { getPage, stripMarkdown } from '@vanblog/sdk';
 import HeroBanner from '../components/HeroBanner.astro';
 
-// S0 契约变量
-const { posts, totalPages, page } = Astro.props;
+const pb = Astro.locals.pb;
+const page = getPage(Astro.url.searchParams);
+const result = await pb.vanblog.posts.listPublished(page, 10).catch(() => null);
+const posts = result?.items ?? [];
+const totalPages = result?.totalPages ?? 1;
 ---
-<BaseLayout title="首页">
+<BaseLayout title="首页" path="/">
   <HeroBanner />
-
   <main class="post-grid">
-    {posts.map(p => (
+    {posts.map((p) => (
       <article class="post-item">
         <h2><a href={`/posts/${p.id}`}>{p.title}</a></h2>
-        <time>{fmtDate(p.created)}</time>
-        {p.excerpt && <p>{p.excerpt}</p>}
+        <p>{stripMarkdown(p.content, 80)}</p>
       </article>
     ))}
   </main>
@@ -718,18 +573,7 @@ const { posts, totalPages, page } = Astro.props;
 
 ### 9.4 PackPage.astro（必须提供）
 
-Pack 路由（`/p/<pack>`）需要一个 host 组件。最小实现：
-
-```astro
----
-// themes/my-theme/src/layouts/PackPage.astro
-import BaseLayout from '@vanblog/base/layouts/BaseLayout.astro';
-const { title } = Astro.props;
----
-<BaseLayout title={title}>
-  <slot />
-</BaseLayout>
-```
+base 已经带了一份 `src/layouts/PackPage.astro`：把 `title`、`description` 原样转给平台的 `@vanblog/base/layouts/PackPage.astro`。想换 shell 就改这个文件，props 保持 `title: string` 和 `description?: string`。
 
 `packs` integration 注入的虚拟模块 `vanblog:theme` 会 resolve 到这个文件，Pack 页面 `import { Page } from 'vanblog:theme'` 拿到的就是它。
 
@@ -738,18 +582,18 @@ const { title } = Astro.props;
 ```astro
 ---
 // themes/my-theme/src/components/HeroBanner.astro
-const site = Astro.props.site ?? { name: 'My Blog', description: '' };
+const site = (await Astro.locals.getSite()) ?? {};
 ---
 <section class="hero">
-  <h1>{site.name}</h1>
-  {site.description && <p>{site.description}</p>}
+  <h1>{site.siteName}</h1>
+  {site.siteDesc && <p>{site.siteDesc}</p>}
 </section>
 
 <style>
 .hero {
   text-align: center;
   padding: 4rem 1rem;
-  background: linear-gradient(135deg, var(--color-accent, #0070f3), #0050d0);
+  background: var(--color-accent);
   color: white;
 }
 .hero h1 { font-size: 3rem; margin: 0; }
@@ -759,45 +603,7 @@ const site = Astro.props.site ?? { name: 'My Blog', description: '' };
 
 ### 9.6 覆盖 BaseLayout 让全站加 banner
 
-```astro
----
-// themes/my-theme/src/base-overrides/layouts/BaseLayout.astro
-import '@vanblog/base/styles/global.css';
-const { title } = Astro.props;
----
-<html lang="zh-CN">
-  <head>
-    <meta charset="utf-8" />
-    <title>{title}</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-  </head>
-  <body>
-    <header class="site-header">
-      <a href="/" class="logo">My Blog</a>
-      <nav>
-        <a href="/archive">归档</a>
-        <a href="/categories">分类</a>
-        <a href="/tags">标签</a>
-        <a href="/about">关于</a>
-      </nav>
-    </header>
-    <main><slot /></main>
-    <footer>© {new Date().getFullYear()} My Blog</footer>
-  </body>
-</html>
-
-<style>
-.site-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 1rem 2rem;
-  border-bottom: 1px solid var(--color-border);
-}
-.site-header nav { display: flex; gap: 1rem; }
-main { max-width: var(--max-width, 720px); margin: 0 auto; padding: 2rem 1rem; }
-</style>
-```
+按 [§4.2](#42-例子覆盖-baselayout)，把 `themes/base/src/base-overrides/layouts/BaseLayout.astro` 复制成自己的版本，在 `<header>` 前加一行 banner。保存后所有页面（包括 Pack 页）顶部都有 banner。
 
 ### 9.7 验证
 
@@ -805,8 +611,9 @@ main { max-width: var(--max-width, 720px); margin: 0 auto; padding: 2rem 1rem; }
 pnpm dev
 # 访问 http://localhost:4321
 #   - 首页：grid 布局 + HeroBanner
-#   - 文章/归档/etc：用新的 BaseLayout（顶部有 header）
-#   - /p/bookmarks：用 PackPage host（也套了新 BaseLayout）
+#   - 文章/归档/etc：顶部有 banner
+#   - /p/bookmarks：Pack 页正常
+pnpm check   # astro check
 pnpm build   # 确保能构建出 dist/
 ```
 
@@ -814,40 +621,26 @@ pnpm build   # 确保能构建出 dist/
 
 ## 10. Dockerfile build
 
-prod 镜像构建时由 `--build-arg VANBLOG_ACTIVE_THEME=<name>` 选定主题。主仓库的 `Dockerfile` 已经实现了完整流程，theme 作者只需要：
+主仓库的 `Dockerfile` 会把 `themes/` 下每个带 `astro.config.mjs` 的主题都 build 一遍，内置主题随镜像发布。theme 作者需要知道的：
 
 ### 10.1 构建命令
 
 ```bash
-# 在主仓库根目录执行
+# 在主仓库根目录执行；--target prod 不能省——Dockerfile 最后一个 stage 是 dev-artalk
 docker build \
+  --target prod \
   --build-arg VANBLOG_ACTIVE_THEME=my-theme \
   -t vanblog:my-theme \
   .
 ```
 
-### 10.2 Dockerfile 流程（已实现，仅供参考）
+`VANBLOG_ACTIVE_THEME` 只决定首次启动用哪个主题（写进镜像的 `/etc/vanblog/default-theme`），不影响哪些主题被 build。运行时在后台切换主题，不用重建镜像（§10.3）。
 
-> 注：下面为历史单主题构建流程，仅供理解。**当前实际流程**：Dockerfile 循环构建 `themes/*/` 全部主题；内置 themes 留在镜像 `/build/themes`（只读，`VANBLOG_THEMES_BUILTIN_DIR`），用户安装的主题落在持久卷 `/var/lib/vanblog/themes`（compose `themes_data`）；`VANBLOG_ACTIVE_THEME`（默认 `vanblog`）只写入 `/etc/vanblog/default-theme` 作为启动 fallback。
+依赖层只预拷了 `themes/base` 和 `themes/vanblog` 两份 `package.json`，往镜像里加第三个主题的流程目前没有验证过。
 
-```dockerfile
-ARG VANBLOG_ACTIVE_THEME=vanblog
+### 10.2 镜像里的主题目录
 
-# astro-build stage
-COPY themes/ ./themes/
-# 循环构建所有主题（而非只 build active）
-RUN for theme in themes/*/; do \
-      name=$(basename "$theme"); \
-      if [ -f "$theme/astro.config.mjs" ]; then \
-        (cd "$theme" && VANBLOG_THEME_NAME="$name" pnpm build) || exit 1; \
-      fi; \
-    done
-RUN echo "${VANBLOG_ACTIVE_THEME}" > /build/.default-theme
-
-# prod stage:
-COPY --from=astro-build /build/themes /var/lib/vanblog/themes
-COPY --from=astro-build /build/.default-theme /etc/vanblog/default-theme
-```
+内置主题留在镜像的 `/build/themes`（只读，`VANBLOG_THEMES_BUILTIN_DIR`），用户安装的主题落在持久卷 `/var/lib/vanblog/themes`（compose 里是 `themes_data`）。同名时用户主题优先。
 
 ### 10.3 切换主题
 
@@ -872,41 +665,28 @@ COPY --from=astro-build /build/.default-theme /etc/vanblog/default-theme
 ```
 
 - **输入必须是预构建 dist**（含 `theme.json` + `dist/server/entry.mjs` + `dist/client/`）——`pnpm build` 后即满足；不做容器内 build。
-- 安装原子落盘到 `/var/lib/vanblog/themes`（持久卷），**Caddy themeWatcher 自动发现**，admin「外观」下拉随即出现新主题；在 admin `/admin/site` 把 `site.activeTheme` 切过去即热切换（<5s）。
+- 安装原子落盘到 `/var/lib/vanblog/themes`（持久卷），**Caddy themeWatcher 自动发现**，admin「外观」下拉随即出现新主题；在后台「站点配置 → 外观」把 `site.activeTheme` 切过去即热切换（<5s）。
 - 同名用户主题可覆盖内置主题（用户优先）。
+- 在主仓之外构建的 `dist` 还要带上依赖的解析链，否则一选中就是全站 500，见 [reference/themes.md](../reference/themes.md)「安装 / 切换」。
 
-### 10.5 CI 建议
+### 10.5 CI
 
-在 theme 仓库的 CI 里加一个 build 检查：
+主题离不开主仓库：`@vanblog/base/*` 指向 `app/src/`，`@vanblog/sdk` 靠 pnpm workspace 链接。CI 里先检出主仓库、把主题放进 `themes/<name>/`，再跑：
 
-```yaml
-# .github/workflows/build.yml
-name: Build theme
-on: [push, pull_request]
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          # 如果 theme 是独立仓库，需要 submodule 或 clone 主仓库
-          submodules: recursive
-      - uses: pnpm/action-setup@v2
-        with: { version: 9 }
-      - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: pnpm }
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm check # astro check
-      - run: pnpm build # 必须成功
-      - uses: actions/upload-artifact@v4
-        with: { name: dist, path: dist/ }
+```bash
+pnpm install --frozen-lockfile
+cd themes/my-theme
+pnpm check    # astro check
+pnpm build    # 必须成功，产物在 dist/
 ```
+
+产物 `dist/` 可以直接拿去 §10.4 的 `pack theme install`。
 
 ---
 
 ## 11. MCP tools
 
-Phase D 为 agent / 主题作者工具链提供了一组 **admin-only** 的 MCP 风格 HTTP 端点（全部挂在 `/api/vanblog/mcp/*`，非 admin 一律 403）。**仅 dev 容器注册**（`VANBLOG_MODE=dev`），prod 镜像不暴露这些端点。前端 SDK 封装在 `pb.vanblog.mcp.*`（`sdk/src/services.ts`）。路径锚点为仓库根（`VANBLOG_MCP_ROOT` 环境变量，空则取进程 cwd——dev 容器 cwd=仓库根）。Go 实现在 `vault/internal/mcp/`（`paths.go` 是纯函数白名单，`mcp.go` 是路由）。
+一组 **admin-only** 的 MCP 风格 HTTP 端点（全部挂在 `/api/vanblog/mcp/*`，非 admin 一律 403），给 agent 和主题作者的工具链用。**仅 dev 容器注册**（`VANBLOG_MODE=dev`），prod 镜像不暴露这些端点。前端 SDK 封装在 `pb.vanblog.mcp.*`（`sdk/src/services.ts`）。路径锚点为仓库根（`VANBLOG_MCP_ROOT` 环境变量，空则取进程 cwd——dev 容器 cwd=仓库根）。Go 实现在 `vault/internal/mcp/`（`paths.go` 是纯函数白名单，`mcp.go` 是路由）。
 
 | 端点             | 方法 | 用途                                     | 请求                                  | 响应                                                              |
 | ---------------- | ---- | ---------------------------------------- | ------------------------------------- | ----------------------------------------------------------------- |
@@ -941,12 +721,9 @@ Phase D 为 agent / 主题作者工具链提供了一组 **admin-only** 的 MCP 
 
 所有端点都要求 admin（`e.Auth.GetString("role") == "admin"`），非 admin 返回 403。MCP 端点**绝不**公开暴露；用途是给 admin UI / agent 工具做 theme 与 palette 的检查与微调，不改变 `vault/`、`sdk/`、`docs/`、`scripts/` 等 control plane 内容。
 
-### 11.4 后续实现（本次未做）
+### 11.4 没实现的两个端点
 
-- **`preview`**：渲染 theme 的本地预览（依赖尚不存在的 dev-server infra）。
-- **`build`**：在容器内跑主题构建（依赖尚不存在的 build infra）。
-
-这两个工具本次只有文档说明，端点未注册。等对应基建就绪后再实现。
+`preview`（渲染主题的本地预览）和 `build`（在容器内跑主题构建）没有注册，要等对应的 dev-server / build 基建。
 
 ---
 
@@ -954,7 +731,7 @@ Phase D 为 agent / 主题作者工具链提供了一组 **admin-only** 的 MCP 
 
 ### Q: theme 能加自己的 API 端点吗？
 
-**不能**。`src/base-overrides/pages/api/**` 是禁区；theme 的 `src/pages/api/` 也不被主仓库的 prod 镜像识别（主仓库只 build theme 的 public 页面）。如果需要新 API，去主仓库加，或用 PocketBase hooks（Pack 形式）。
+**对外暴露不了**。Caddy 把 `/api/*`（含 `/feed.xml`、`/atom.xml`、`/sitemap.xml`）全部转给 PocketBase，主题 `src/pages/api/` 下的路由从外面访问不到。唯一在用的是 `/api/revalidate`：内容变更后 Go 层直连 Astro 进程调用，照 base 的样子保留 `src/pages/api/revalidate.ts`（§7.1）。需要新端点就去主仓库加，或写成 Pack 的 PocketBase hook。
 
 ### Q: theme 能改 admin 页面吗？
 
@@ -967,10 +744,11 @@ Phase D 为 agent / 主题作者工具链提供了一组 **admin-only** 的 MCP 
 ```astro
 ---
 // themes/my-theme/src/layouts/PackPage.astro
-const { title } = Astro.props;
+import BaseLayout from '@vanblog/base/layouts/BaseLayout.astro';
+const { title, description } = Astro.props;
 const packName = Astro.url.pathname.split('/')[2];  // '/p/bookmarks' -> 'bookmarks'
 ---
-<BaseLayout title={title}>
+<BaseLayout title={title} description={description}>
   <div class={`pack pack--${packName}`}>
     <slot />
   </div>
@@ -979,24 +757,27 @@ const packName = Astro.url.pathname.split('/')[2];  // '/p/bookmarks' -> 'bookma
 
 ### Q: 多个 theme 能共存吗？
 
-能。`themes/` 下可以放任意多个 theme 子目录，prod 镜像构建时通过 `--build-arg VANBLOG_ACTIVE_THEME=<name>` 选一个。dev 模式下 `cd themes/<which>/ && astro dev` 切换。
+能。镜像构建时 `themes/` 下每个主题都会 build；运行时在后台「站点配置 → 外观」切换，不用重建镜像。
 
 ### Q: theme 能覆盖另一个 theme 吗？
 
-**不能**。Spike 3 模型没有 child theme 继承（`theme.json.parent` 字段未实现）。每个 theme 独立覆盖 base，theme 之间互不可见。
+**不能**。没有 child theme 继承。每个 theme 独立覆盖 base，theme 之间互不可见。
 
 ### Q: 平台层加了新页面（比如新的 admin/api 端点），我的 theme 会自动有吗？
 
-**分两类**：public / API 端点（如 `/api/revalidate`）——theme 用 thin shell re-export `@vanblog/base/pages/api/...`，平台层加 API 端点后主题会自动带上。**admin / login / setup 不会随主题更新**——它们是独立 admin SSR app（`app/`），由 theme host 单独服务，与 theme 无关。
+**API 端点**跟主题无关：对外的 `/api/*` 由 PocketBase 提供，平台层加了端点，主题什么都不用做。**admin / login / setup** 也不会随主题更新——它们是独立的 admin SSR app（`app/`），由 theme host 单独服务。
 
-**public 页面（首页/文章/归档/...）不是平台层的**，它们是主题自有的。要给站点加一个全新页面（比如 `photos`），直接在你的 theme 里写 `src/pages/photos.astro`，参考 `themes/vanblog` 的写法：
+**public 页面（首页/文章/归档/...）是主题自有的**，平台层新增页面不会自动出现在主题里。要给站点加一个页面（比如 `photos`），在自己的 theme 里写 `src/pages/photos.astro`，照 `themes/base/src/pages/archive.astro` 的写法取数：
 
 ```astro
 ---
 // themes/my-theme/src/pages/photos.astro
 import BaseLayout from '@vanblog/base/layouts/BaseLayout.astro';
+
+const pb = Astro.locals.pb;
+// 取数方式按需选：pb.vanblog.* 或 pb.collection('<name>')
 ---
-<BaseLayout title="照片">
+<BaseLayout title="照片" path="/photos">
   ...
 </BaseLayout>
 ```
@@ -1007,8 +788,9 @@ import BaseLayout from '@vanblog/base/layouts/BaseLayout.astro';
 
 ## 参考
 
-- [`docs/internal/theme-concepts.md`](../internal/theme-concepts.md) — 平台层 / base 主题 / vanblog 主题 概念模型
 - `themes/base/` — 官方最小模板（纯布局 + 简单颜色，脚手架起点）
 - `themes/vanblog/` — 官方旗舰主题（mereithhh 的 vanblog 前端迁移而来，独立视觉）
+- [reference/themes.md](../reference/themes.md) — 主题安装、切换、settings 的用户侧说明
 - `app/integrations/themes/index.mjs` — alias 解析与 FORBIDDEN 校验的实现
 - `app/integrations/packs/index.mjs` — Pack 路由注入与 `vanblog:theme` 虚拟模块
+- [theme-host-design.md](../internal/theme-host-design.md) — theme host 的运行模型
