@@ -18,10 +18,9 @@
 - [ ] **CI 不发布 `prod-artalk`。** `release.yml` 和 `test-build.yml` 的矩阵都只有 `prod`、`dev`，要用 Artalk 只能自己 build。二选一：矩阵里加上，或者别再在文档里把它当正式镜像。另外这个 target 只下载 linux/amd64 的 Artalk，arm64 跑不了。
 - [ ] **文档站构建有两类既有告警。** 每个页面都报一次 `Duplicate id`（`docs/.site/src/content.config.ts` 的 `docsLoader()` 和 Starlight 自带的那份各加载了一遍，后者覆盖前者）；`caddyfile` 代码块没有语法高亮。都不影响构建。
 - [ ] **`prod-edge` 镜像停在 10-20。** 10-22 那次 Test Build 因 npmjs 503 失败，之后 main-go 又进了提交。重跑一次。
-- [ ] **v1.0.0 之后有 14 个提交没发版**（截至 2026-12-09）。
-- [ ] **文档站的自定义域名还没绑。** 站点在 `vanblog-docs.pages.dev`（Pages 项目 `vanblog-docs`，Direct Upload，没连 Git）。`docs.vanblog.corn.im` 的 CNAME 和项目上的自定义域名绑定都还没做。另外现在每次改文档要手动 `wrangler pages deploy`，想自动化就给 `docs.yml` 加一个带 `CLOUDFLARE_API_TOKEN` 的部署步骤。
-- [ ] **文档站镜像目录要不要继续跟踪。** `docs/.site/src/content/docs/` 有 32 个文件在跟踪中，每次改文档都跟着一份副本进提交。`docs/.site/setup.sh` 和 `docs/.site/.gitignore` 说它是构建产物，但提交历史里是有意一并提交的。不想要就用 `git rm -r --cached docs/.site/src/content/docs` 解除跟踪。
-- [ ] **`docs/reference/pb-jsvm-types.d.ts` 是从 PocketBase 0.39.5 导出的**，运行时已经是 v0.40.4。重新导出，或者删掉改成指向 PocketBase 官方类型。
+- [ ] **v1.0.0 之后积了一批提交没发版。** 2026-12-09 时 `main-go` 上是 14 个，之后还有文档清理那一批。
+- [ ] **文档站部署没自动化。** 站点在 `docs.vanblog.corn.im`（Pages 项目 `vanblog-docs`，Direct Upload，没连 Git）。现在每次改文档要手动 `wrangler pages deploy`，想自动化就给 `docs.yml` 加一个带 `CLOUDFLARE_API_TOKEN` 的部署步骤。
+- [ ] **`vault/pb_hooks/lib/vanblog.d.ts` 引用不到 PocketBase 的类型声明。** 文件头写的是 `../types.d.ts`（0.39 的位置），v0.40 起 PocketBase 把 `types.d.ts` 生成到数据目录，本地写 hook 时 IDE 拿不到 `$app` 这些全局的类型。文件头注释也还写着 0.39 的位置。
 - [ ] **ARM 镜像没在真机上验证过。**
 - [ ] **`theme-init.mjs` 脚手架流程没验证过。** 它只改 `theme.json`，复制出来的 `package.json` 里 name 还是 `@vanblog/theme-base`，和 base 重名。`pnpm install` 会不会报错没测过（本机没有依赖）。作者手册 §1 的 Quick Start 依赖这条流程。
 - [ ] **往镜像里加第三个主题的流程没验证过。** Dockerfile 的依赖层只预拷了 `themes/base`、`themes/vanblog` 两份 `package.json`。
