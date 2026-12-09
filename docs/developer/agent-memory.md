@@ -1,7 +1,8 @@
 # Agent 记忆(agent-memory)
 
 > 面向:会开发/维护 vanblog 内置 agent 记忆机制的开发者。
-> 记忆机制的**行为契约**在 [`.agents/skills/vanblog/SKILL.md`](../../.agents/skills/vanblog/SKILL.md) `Cross-Session Memory` 节;本文件是它的设计说明 + 数据证据。
+> 记忆机制的**行为契约**(落点、格式、生命周期)在本文件 §2;读/写时机与命令在
+> [`.agents/skills/vanblog/SKILL.md`](../../.agents/skills/vanblog/SKILL.md) `Cross-Session Memory` 节。本文件另有设计理由与数据证据。
 > 实验工件(全量报告、产物、注入文件)在 `.snow/ablation/`(gitignored),本文件只放结论摘要。
 
 ## 1. 为什么需要 agent 记忆

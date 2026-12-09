@@ -8,7 +8,7 @@
 > - **LLM provider 从设计起即插拔**(pi models.json 任意 OpenAI 兼容端点);Zen free 只是选项清单里的「零成本开箱」项,不是绑定
 > - **引擎程序同样可插拔**(`agent-config/engine.json`:pi 默认 / omp / 桥接脚本)
 > - **agent 入口是「各需求方嵌入」而非全局侧边栏主动入口**
-> - **支持多 profile sys prompt**(迁移/主题/pack/升级等场景各有专属提示词;`profile` 请求字段尚未实现,见 §7)
+> - **支持多 profile sys prompt**(迁移/主题/pack/升级等场景各有专属提示词;profile 语义已收敛为终端页的预设任务,见 §5.2)
 >
 > - **认证强度:仅 admin**(PB 是唯一认证边界,Go 直接管理引擎子进程)
 > - **session 由 PB 持久化元数据**(Go 只缓存运行时,引擎保存对话历史)
@@ -231,7 +231,7 @@ Pi 生成 pack 的测试流程采用**两层评价** + **artifact 存档**架构
 
 - **两层分离**:Layer 1 只管现场生成 + 存档;Layer 2 只看 artifact,不依赖 layer 1 的容器状态。可在任意时间对同一 artifact 重新运行 evaluator。
 - **Artifact 永远不删**:即使 pi 超时/失败,artifact 目录仍保留初始存档(transcript + container.log + 部分产物),evaluator 仍被调用并输出报告。
-- **AGENT_TIMEOUT**:pi 生成时设置 `AGENT_TIMEOUT` 环境变量(默认 300s),同时外部由 shell 脚本强制 kill 超时进程。超时后 artifact 不删除,转 evaluator。
+- **AGENT_TIMEOUT**:pi 生成时设置 `AGENT_TIMEOUT` 环境变量(默认 1800s,`--agent-timeout` 可覆盖),同时外部由 shell 脚本强制 kill 超时进程。超时后 artifact 不删除,转 evaluator。
 - **Evaluator 不崩溃**:对不完整的 artifact(缺少 pack.json 等)不会崩溃,而是输出 `status: "incomplete"` 的报告。
 - **Evaluator 不写提示词**:evaluator 的检查规则不出现在 pi prompt / env / argv 中,保证 pi 生成时不知道评价标准。
 

@@ -61,7 +61,7 @@ onRecordEnrich((e) => {
 
 - Settings.RateLimits（API 限流）、Batch API、Trusted Proxy（反代取真实 IP）、
   protected files、backup cron——默认均未启用/未配置。
-- 出处：pocketbase.io/docs；本仓 `.snow/plan/pb-capabilities.md` 盘点。
+- 出处：pocketbase.io/docs。
 
 ## S7. 自研校验桥（internal/validation）与凭据隔离的交互（2026-09-08 事故）
 

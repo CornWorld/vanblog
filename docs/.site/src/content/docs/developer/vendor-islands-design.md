@@ -36,17 +36,17 @@ title: 内置主题对齐上游原版的决策:Vendor-as-Islands
 | 列表排序 | 服务端默认 `-top,-created` | SDK `sort: '-top,-created'` | 置顶优先 + 创建时间倒序,逐项一致 |
 | 发布可见性 | getStaticProps + ISR 时间窗重建 | SSR 缓存(`routeRules` SWR)+ Go 写钩子 `POST /api/revalidate` 主动失效 | 主动失效比 ISR 窗口更即时;e2e:`app/test/cache-e2e.test.mjs` |
 | `/?page=N` 缓存隔离 | 原版无此入口(兼容层自有) | Astro cache 键含 query(`x-astro-cache` 实测 `/` 与 `/?page=2` 各自 MISS/HIT) | 兼容入口不污染首页缓存 |
-| 站内链接 | 裸根路径(站点根=`/`) | 页面链接同为根路径:shared-config `base:'/'`,withBase() 恒等返回(仅豁免 `/admin`、`/api/*`);主题构建资产走 `assetsPrefix=/themes/<name>/`(caddy immutable 层),`/themes/<name>/*` 请求由主题宿主剥前缀归一到根相对路由(2026-10-04 起;此前 withBase 加前缀,链接与 dev 多主题共享前缀空间) | 语义等价:都是"站内路由根",且与上游 URL 形态一致;主题自有 SSR 端点(/api/unlock)用 `__VANBLOG_THEME_PREFIX__` 走前缀空间(裸 /api/* 在 caddy 归 pb) |
+| 站内链接 | 裸根路径(站点根=`/`) | 页面链接同为根路径:shared-config 不设 base(Astro 默认 `BASE_URL='/'`),withBase() 恒等返回(仅豁免 `/admin`、`/api/*`);主题构建资产走 `assetsPrefix=/themes/<name>/`(caddy immutable 层),`/themes/<name>/*` 请求由主题宿主剥前缀归一到根相对路由(2026-10-04 起;此前 withBase 加前缀,链接与 dev 多主题共享前缀空间) | 语义等价:都是"站内路由根",且与上游 URL 形态一致;主题自有 SSR 端点(/api/unlock)用 `__VANBLOG_THEME_PREFIX__` 走前缀空间(裸 /api/* 在 caddy 归 pb) |
 | 数据获取 | SWR + legacy `/api/public/*` | SDK 串行取数(同 client 并发触发 auto-cancel) | 渲染输入同源(parity 垫片保证);串行是实现约束非行为差异 |
 | Markdown 渲染 | bytemd 客户端 | 平台 remark/rehype SSR + `lib/upstreamMarkdown.ts` 后处理对齐 DOM | 代码块/标题/TOC 行 DOM 同构;语法高亮保持平台 shiki 内联色(见下行) |
 | 语法高亮 | highlight.js(`hljs` 类,code-light/dark.css) | 平台管线 shiki 内联色 + `--shiki-dark` 暗色变量 | **有意分叉**:暗色即开即用;换行符/Token 粒度不同,文本内容一致 |
-| CSS 层 | globals.css 手写工具类 + var/tip-card/scrollbar 诸文件 + 代码块包裹内边距 | `vendor/upstream-globals.css` 全量补齐 + var/tip-card/scrollbar 三文件 vendor;页面底色对齐上游像素(slate-100/#1d2025);`text-dark-r` 等暗色 token 已删(见下行机制行) | DOM diff 之外以计算样式探针逐项核验(nav 0.15s 过渡、headroom transform、ua::before 0.3s、代码块 22px 16px 16px、pre-wrap) |
+| CSS 层 | globals.css 手写工具类 + var/tip-card/scrollbar 诸文件 + 代码块包裹内边距 | `styles/vendor/upstream-globals.css` 全量补齐 + var/tip-card/scrollbar 三文件 vendor;页面底色对齐上游像素(slate-100/#1d2025);`text-dark-r` 等暗色 token 已删(见下行机制行) | DOM diff 之外以计算样式探针逐项核验(nav 0.15s 过渡、headroom transform、ua::before 0.3s、代码块 22px 16px 16px、pre-wrap) |
 | 静态展示件 | React | 已全量 vendor(2026-09-07 二批:PostCard 系/AuthorCard 系/Footer/TimeLineItem/LinkCard/PageNav/ImageBox 等) | 换框架不换行为;删除早期 Astro 手写版 |
-| 暗色类机制 | 上游 v3.3.5 会对 @layer components 手写类生成 `dark:` 变体(color+fill 成对、hover/group-hover 全套;`text-dark`=灰158 与 `bg-dark`=#26282c 同名不同值) | @theme 单 token 无法表达 → 已删错误 token;`upstream-globals.css` 手写 27 条变体规则 + 无条件类,**逐字从上游构建产物移植**(dev styleSheets 抓取) | 修正暗色文字被涂成 #26282c(背景同色隐形)与 `a` 全局染 accent 蓝两个根因;计算样式探针实测 nav/标题/副标题/页脚=rgb(158,158,158) 与上游逐位一致 |
+| 暗色类机制 | 上游 v3.3.5 会对 @layer components 手写类生成 `dark:` 变体(color+fill 成对、hover/group-hover 全套;`text-dark`=灰158 与 `bg-dark`=#26282c 同名不同值) | @theme 单 token 无法表达 → 已删错误 token;`styles/vendor/upstream-globals.css` 手写 27 条变体规则 + 无条件类,**逐字从上游构建产物移植**(dev styleSheets 抓取) | 修正暗色文字被涂成 #26282c(背景同色隐形)与 `a` 全局染 accent 蓝两个根因;计算样式探针实测 nav/标题/副标题/页脚=rgb(158,158,158) 与上游逐位一致 |
 | 调色盘切换失效 | —(上游无调色盘) | SDK `runWithTransition` 裸调 `document.startViewTransition` 抛 Illegal invocation,回调(切 dark 类+换 palette.css link)从未执行 → `vt.call(doc, fn)` | 选盘 → link 换 `name=midnight-dark` + CSS 变量实际生效 + 清除回落,浏览器闭环验证 |
 | 评论数角标 | SubTitle 内 `span.waline-comment-count[data-path]` 初始 0,WaLine commentCount 客户端填充(仅文章页;首页保持静态 0) | 同 DOM;CommentArtalk 挂载时按 Artalk `/api/v2/stats` 填充 `data-path` | **修正此前误登记**:上游确有评论数角标;enableComment 由 commentsProvider 映射 |
 | Tailwind v3→v4 迁移面 | 上游组件按 v3.3.5 语义书写(类名/默认值/选择器) | 按[官方升级手册](https://tailwindcss.com/docs/upgrade-guide)全量审计(4 scout 并行分片 + 构建产物实测):flex-grow/shrink 族→grow/shrink、rounded-sm→rounded-xs(保 v3 0.125rem)、hr/divide 补显式亮色(v4 默认色 currentColor)、button cursor 全局兜底 pointer(官方推荐写法)、custom-container 显式边色;实测 v4.3.2 对 flex-grow/shrink 旧名仍出等值别名,改名属前瞻 | 删除孤儿 ArticleList.astro/TimeLineItem.astro;app/src/pages/admin/** 为锁定区,v4 边框默认色变化在其中保留原样(登记) |
-| 代码块 wrapper 结构 | React DOM 创建 `pre > div.code-block-wrapper`(div 入 pre,React 不经 HTML 解析故可行) | wrapper 外移:`div.code-block-wrapper > (div.header-right + pre > code)`;`upstreamCodeBlocks` 单遍整块替换,仅命中 wrapper 类 pre,mermaid 纯块原样放行;`upstream-globals.css` 选择器随之去 pre 前缀 | SSR 解析安全是硬约束:div 入 pre 被解析器强制闭合,旧两遍式还给 mermaid 补孤儿 `</div>`(全页净多 2 个),撕裂 flex 壳层(侧栏逃逸、1884px 横向溢出)。视觉面(22px 16px 16px 内边距/横向滚动/语言角标/复制钮)逐项保留 |
+| 代码块 wrapper 结构 | React DOM 创建 `pre > div.code-block-wrapper`(div 入 pre,React 不经 HTML 解析故可行) | wrapper 外移:`div.code-block-wrapper > (div.header-right + pre > code)`;`upstreamCodeBlocks` 单遍整块替换,仅命中 wrapper 类 pre,mermaid 纯块原样放行;`styles/vendor/upstream-globals.css` 选择器随之去 pre 前缀 | SSR 解析安全是硬约束:div 入 pre 被解析器强制闭合,旧两遍式还给 mermaid 补孤儿 `</div>`(全页净多 2 个),撕裂 flex 壳层(侧栏逃逸、1884px 横向溢出)。视觉面(22px 16px 16px 内边距/横向滚动/语言角标/复制钮)逐项保留 |
 | 代码块暗色 | hljs 类切换(code-dark.css) | shiki inline `color` + `--shiki-dark/--shiki-dark-bg` 成对输出,`html.dark pre[data-language]` 激活变量切换 | 修正"暗色即开即用"误登记:激活规则此前缺失,暗色下代码=深底 rgb(30,41,59) 配 #24292e 深字不可读;现暗色文字/底色随 --shiki-dark 逐 token 切换 |
 | markdown 交互绑定 | bytemd viewerEffect 逐渲染绑定(复制钮/标题点击) | BaseLayout 单个 document 级委托脚本(复制 ✓ 反馈、`.markdown-heading[data-id]` 改 hash),post 页局部绑定收编删除 | 上游概览亦走 Viewer → 首页/分页/关于复制与标题跳转本就生效;委托在 island 水合前后均命中,行为面等价且全页一致 |
 | markdown 交互选择器 | bytemd viewerEffect 挂在 Viewer 根(全站每个 Viewer 生效) | `.post-viewer` 死引用修正为 PostCard 内容根 `.markdown-body`:homeMermaid(首页/分页 mermaid 渲染)、ImageZoom 默认选择器同步;zoom 岛自 post 页提升至 BaseLayout 全页挂载(上游概览图本就可放大) | 09-07 PostCard vendor 化后 `.post-viewer` 无组件渲染,首页 mermaid 退化为源码块、全站 markdown 图片 zoom 失效;现行为面恢复与上游一致 |
@@ -61,7 +61,7 @@ title: 内置主题对齐上游原版的决策:Vendor-as-Islands
 
 - 原版 `packages/website`:14 页(全 getStaticProps+ISR)、40 组件目录 51 文件(组件 3367 行 + 样式 3099 行)、32 条行为级交互(暗色三态轮询、TOC scrollspy+hash、⌘K 搜索 modal、AJAX 解锁、图片画廊等)。
 - 重写初期主题:14 routes、21 组件、3591 行、**零 island**——交互全部手搓原生 script,搜索双形态、解锁整页刷新、图片无画廊等行为漂移由此而来。
-- 上游仓库为 AI-maintained(自声明):爆发-沉寂提交模式(如 2026-09-03 单日 30 个 `fix:` 后归静默),带 vitest+Playwright 测试。
+- 上游仓库自声明 AI-maintained,提交呈爆发式:2026-09 合并 97 个提交,2026-10 到 10-24 为止 5 个,带 vitest+Playwright 测试。
 
 ## 否决的备选
 
@@ -138,7 +138,7 @@ node scripts/dev/vendor-sync.mjs metrics [--json]           # 审计指标(下�
 | 保真度(本地 LOC 按 derivation) | mechanical 50.1% / merged 27.6% / verbatim 12.3% / contract 6.2% / fork 1.7% / platform 2.1% | 与上游的代码贴近度分布;改写占比高 = 重放成本,受 `rewrites` 登记约束 |
 | 偏离密度 | 72 标记,均值 1.38/条目;top:PostCardTitle 6、PostCard 5、seams/theme 5 | 同步风险热点,即 affected 里 replay/manual 大户 |
 | 同步策略分布 | direct 9 / replay 29 / manual 12 / none 2 | 盲 apply 面仅 9 件 |
-| 漂移敞口 | 0(上游 HEAD = pinned `4b48850`) | 上游未评估提交数;非零即跑 `affected` |
+| 漂移敞口 | 基线时 0;2026-12 复核为 101(上游领先 pinned `4b48850` 101 个提交,至 `81b868f4`),`affected` 还没跑 | 上游未评估提交数;非零即跑 `affected` |
 
 ## 重评触发
 
