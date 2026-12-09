@@ -5,14 +5,14 @@
 ## 模型总览
 
 - 每套 palette 位于 `hooks/palettes/<name>/`，目录名即 palette 名（后端以目录名注册，见 `vault/internal/palette/routes.go`）。
-- 后端启动时自动扫描本目录：
+- 后端在每次请求时实时扫描本目录：
   - `GET /api/palettes` → 返回所有 palette 的元数据（name / label / version / type）。
   - `GET /api/palette.css?name=<name>` → 拼接该目录下的 `tokens.css` + `typography.css` + `components.css`（缺文件自动跳过）。
 - 前端 SDK（`sdk/src/theme.ts`）负责：
   - 按生效 palette 的 `type` 给 `<html>` 加/不加 `dark` class（`dark` = 暗色渲染）。
   - 把 `<link data-vanblog-palette>` 指向对应 palette 的 CSS。
   - **`system` 伪调色盘**：跟随 OS `prefers-color-scheme` 决定明暗，同时保留站点 palette 的配色（无独立偏好时也走系统明暗）。显式选择一个 palette 则会锁定配色 + 明暗。
-- **新增 palette 是纯数据工作**：建目录 + 写 `palette.json` + `tokens.css`，无需改动任何 Go/TS 代码，服务重启即自动发现。
+- **新增 palette 是纯数据工作**：建目录 + 写 `palette.json` + `tokens.css`，无需改动任何 Go/TS 代码，放进去即生效。
 
 ## `palette.json` Schema
 
@@ -79,7 +79,7 @@ html.dark {
 2. 写 `palette.json`：`name` 与目录名一致，`type` 取 `light` 或 `dark`。
 3. 写 `tokens.css`：按上述契约覆盖 6 个变量。
 4. （可选）加 `typography.css` / `components.css`。
-5. **无需改任何代码**，重启后端（或让开发服务器重载）即自动发现，`GET /api/palettes` 与 `GET /api/palette.css?name=<name>` 即可使用。
+5. **无需改任何代码**，`GET /api/palettes` 与 `GET /api/palette.css?name=<name>` 即可使用。
 
 ## 注意
 

@@ -29,9 +29,8 @@
    >
    > ```bash
    > # 按宿主架构选一（容器是 arm64 则用 arm64）
-   > curl -L -o bench/bin/vegeta-linux-arm64 \
-   >   https://github.com/tsenart/vegeta/releases/download/v12.13.0/vegeta_12.13.0_linux_arm64.tar.gz
-   > tar -xzf - -C bench/bin && mv bench/bin/vegeta bench/bin/vegeta-linux-arm64
+   > curl -L https://github.com/tsenart/vegeta/releases/download/v12.13.0/vegeta_12.13.0_linux_arm64.tar.gz \
+   >   | tar -xz -C bench/bin && mv bench/bin/vegeta bench/bin/vegeta-linux-arm64
    > ```
 4. 镜像 `vanblog:bench-prod` 含 GOMEMLIMIT 推导 entrypoint + hooksPool=64 + pprof。
 
@@ -96,7 +95,7 @@ python3 summarize.py results/20260828-XXXXXXX --csv out.csv --plot out.png
 | ------------ | ------------------ | -------------------- |
 | MEM_LIST     | 服务端内存限制列表 | `1g 2g`              |
 | POSTS_LIST   | 文章数列表         | `0 500`              |
-| BENCH_QPS    | 目标 QPS           | 500                  |
+| BENCH_QPS    | 目标 QPS           | 1000                 |
 | BENCH_DUR    | 每轮秒数           | 120                  |
 | BENCH_REPEAT | 每配置重复         | 3                    |
 | BENCH_IMAGE  | 服务端镜像         | `vanblog:bench-prod` |

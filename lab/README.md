@@ -27,7 +27,7 @@ lab/
 │   │   └── Evidence.tsx      # 证据折叠组件（懒加载）
 │   └── styles.css
 └── server/
-    └── artifacts-server.mjs   # 零依赖只读 API server（读 .snow/artifacts）
+    └── artifacts-server.mjs   # 零依赖 API server（读 .snow/artifacts；可触发本地 pentest job）
 ```
 
 ## 路由
@@ -48,7 +48,7 @@ pnpm --filter @vanblog/lab dev
 ```
 
 `dev` 用 concurrently 同时启动：
-- **api**（9751）：`node server/artifacts-server.mjs` —— 只读 artifacts API
+- **api**（9751）：`node server/artifacts-server.mjs` —— artifacts 查询 API，外加触发本地 pentest job 的 `POST /api/jobs/run`
 - **web**（9750）：Vite dev server —— 前端，`/api` 代理到 9751
 
 浏览器打开 http://localhost:9750/

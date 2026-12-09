@@ -1,16 +1,6 @@
 # themes/ — 主题目录
 
-> 概念模型与主题作者手册见 [`docs/developer/theme-implementer-guide.md`](../docs/developer/theme-implementer-guide.md)。
-
-## 三层模型（一句话）
-
-| 层            | 位置       | 职责                                                                          |
-| ------------- | ---------- | ----------------------------------------------------------------------------- |
-| **L0 后端**   | `vault/`   | 数据 / API / 权限（PocketBase + Go）                                          |
-| **L1 平台层** | `app/`     | 数据访问与渲染基础设施 + base 布局（纯布局 + 简单颜色）；admin / api 是平台层 |
-| **L2 主题**   | `themes/*` | 站点的视觉 / 信息架构 / 交互（独立 Astro 项目）                               |
-
-`builtin` 一词已退役：旧 `@vanblog/builtin/*` → `@vanblog/base/*`，旧 `src/builtin-overrides/` → `src/base-overrides/`。
+> 概念模型与主题作者手册见 [`docs/developer/theme-implementer-guide.md`](../docs/developer/theme-implementer-guide.md)；三层模型（L0 后端 / L1 平台层 / L2 主题）的事实表述见 [主题参考](../docs/reference/themes.md)。
 
 ## 内置主题
 
@@ -24,7 +14,7 @@
 ### `vanblog/` — 旗舰主题（mereithhh 迁移）
 
 - **定位**：从 mereithhh 的 vanblog 前端（`packages/website`）迁移而来的**完整视觉主题**，独立于 base。
-- **特点**：自带 BaseLayout、全套组件（ArticleCard / Nav / Footer / Toc / Reward / ...）、11 个 public 页面。
+- **特点**：自带 BaseLayout、全套组件（ArticleCard / Nav / Footer / Toc / Reward / ...）和全部公开页面。
 - **默认主题**：镜像/首次启动的默认主题是 `vanblog`（`Dockerfile ARG VANBLOG_ACTIVE_THEME=vanblog`）；base 是文档化的兜底。
 
 ## 主题怎么工作
