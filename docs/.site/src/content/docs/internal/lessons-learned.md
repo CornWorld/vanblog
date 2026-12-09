@@ -40,9 +40,7 @@ migratecmd.MustRegister(app, app.RootCmd, migratecmd.Config{...})
 
 ### 1.3 Go 版本要求
 
-**问题**:Dockerfile 曾使用 `golang:1.23-alpine` 基础镜像，与 `go.mod` 要求的 `go 1.26.0` 不兼容，构建失败。
-
-**修复**:Dockerfile 改为 `golang:alpine`(跟踪最新版)。
+Dockerfile 的 Go 基础镜像不能低于 `go.mod` 的要求——曾用 `golang:1.23-alpine` 配 `go 1.26` 直接构建失败。现在两处固定对齐（`golang:<版本>-alpine`），升级 Go 时一起改。
 
 ---
 
@@ -69,7 +67,7 @@ migratecmd.MustRegister(app, app.RootCmd, migratecmd.Config{...})
 
 **方案**:Caddy `:8080` 管理端口(纯 HTTP 回退通道):
 
-- 只放行 `/api/*` + `/admin/*` + `/_/*`,前台不暴露
+- 路由与正式入口一致,前台同样可达——所以默认不发布,用完即关
 - 用户 `-p 8080:8080` 重启容器,通过 HTTP 修复配置
 - **全程走 Caddy 路由**,不绕过安全层
 
@@ -83,24 +81,7 @@ migratecmd.MustRegister(app, app.RootCmd, migratecmd.Config{...})
 
 ---
 
-## 3. Docker 构建实践
-
-### 3.1 Docker 磁盘空间
-
-**问题**:OrbStack/Docker Desktop 的虚拟磁盘有限。`go mod download` 在构建时下载 ~500MB 依赖,多次构建后磁盘满了(`no space left on device`)。
-
-**解决**:`docker system prune -a --volumes` 清理。单次可回收 6-7GB。
-
-### 3.2 镜像体积优化
-
-**结果**:prod 镜像 ~120MB(含 Caddy + pb + Node.js SSR)。关键:
-
-- `CGO_ENABLED=0 go build -ldflags="-s -w"` (静态链接 + 去符号表)
-- Alpine base (~7MB)
-- Caddy + nodejs + ca-certificates + tzdata
-  - prod 实际包含 Node.js 并运行 Astro SSR server(见 `reference/deployment.md`),与早期"纯 SSG 无 Node"的设想不同
-
-### 3.3 容器 OOM 事故与三层修复（2026-08-28）
+## 3. 容器 OOM 与三层修复
 
 **事故**:500 篇文章 + 1000 QPS 压测下 1g 内存容器 OOM(成功率跌到 36.8%),
 2g 也降级到 63.8%。vegeta 实测矩阵(见 `bench/README.md`;语料用
@@ -208,7 +189,7 @@ Go 路由与 `/api/realtime` 豁免——详见 `architecture-layering.md` §4.4
 
 ### 6.1 JSON 字段 vs 独立列
 
-**决策**:site 表从 14 个 JSON 字段(原项目设计)拆为 64 个独立列。
+**决策**:site 表从 14 个 JSON 字段(原项目设计)拆为独立列。
 
 **理由**:
 
@@ -230,7 +211,7 @@ Go 路由与 `/api/realtime` 豁免——详见 `architecture-layering.md` §4.4
   2. `BoolField.ColumnType()` 在 pb 0.39 已经返回 `BOOLEAN DEFAULT FALSE NOT NULL`,所以**未来 INSERT 不会再写 NULL**(此前关于"migration 应设置默认值"的担忧实际上已被 pb 的列类型保证消解)。
 - 这意味着 `WHERE deleted = 0` 与 `WHERE deleted = false` 对所有行(含历史行)都能正确匹配。
 
-### 6.4 软删除治理(Partial Index / 索引膨胀 / 存储回收)
+### 6.3 软删除治理(Partial Index / 索引膨胀 / 存储回收)
 
 **背景**:VanBlog 用 `posts.deleted` 做软删除,长期运行后必然出现三类工程问题 —— 索引膨胀、存储不释放、查询效率退化。网络调研结论(Michal Drozd《The Soft Delete Trap》等)与本项目 SQLite + PocketBase 实情对齐如下。
 
@@ -263,9 +244,9 @@ Go 路由与 `/api/realtime` 豁免——详见 `architecture-layering.md` §4.4
 
 **何时改架构**:删除率 > 50% 或单表 > 100 万行时,引入归档表(`posts_archive`)+ 触发器搬运,active 表只留 `deleted=0` 行,索引回归全量。本项目暂不需要。
 
-### 6.3 FileField 缩略图与 imageContentTypes 不一致
+### 6.4 FileField 缩略图与 imageContentTypes 不一致
 
-**坑**:`1782300000_media_filefield_config.go` 接受 9 种 MIME(`image/jpeg/png/gif/webp/svg+xml/bmp/tiff/x-icon/avif`),但 pb 的缩略图生成(`apis/file.go:22`)只覆盖 5 种:`png/jpg/jpeg/gif/webp`。
+**坑**:media 的 FileField 接受 9 种 MIME(`image/jpeg/png/gif/webp/svg+xml/bmp/tiff/x-icon/avif`),但 pb 的缩略图生成(`apis/file.go:22`)只覆盖 5 种:`png/jpg/jpeg/gif/webp`。
 
 **根因**:pb 的 thumb 生成走 Go 标准库 `image/*`,原生不支持 BMP/TIFF/AVIF;SVG 是矢量图,resize 无意义。pb 上游已有 issue tracker 没有讨论扩展 `imageContentTypes` —— 这是设计意图,不是 bug。
 
@@ -273,7 +254,7 @@ Go 路由与 `/api/realtime` 豁免——详见 `architecture-layering.md` §4.4
 
 **决策**:对齐预想 —— **pb 后端契约不变**(继续接受 9 种 MIME、能生成 thumb 就生成、不能就 fallback 原图),**前端做上传前归一化**,且归一化策略由用户在 site 配置项控制:
 
-`site.mediaConfig = { enabled, targetFormat, quality }`(`1782500000_add_site_media_config.go`):
+`site.mediaConfig = { enabled, targetFormat, quality }`:
 
 - `enabled=false` 或 `targetFormat='preserve'` — 全部直传,BMP/TIFF/SVG/AVIF 在编辑器右下角状态条提示「此格式不会生成缩略图」
 - `targetFormat='webp'`(默认) — BMP/TIFF/AVIF 走 `@jsquash/webp` 编码(~80KB wasm,动态 import)
@@ -282,7 +263,7 @@ Go 路由与 `/api/realtime` 豁免——详见 `architecture-layering.md` §4.4
 
 **SVG 例外**:无论 targetFormat,SVG 始终直传(矢量图 resize 无意义,wasm 解码也帮不上)。
 
-**AVIF 直传通道**:`1782500001_media_filefield_add_avif.go` 给 FileField 加了 `image/avif` MIME,这样 preserve 模式用户能直传 AVIF(不被 pb 拒收)。pb 不会生成 thumb,但 fallback 行为与 BMP/SVG 一致。
+**AVIF 直传通道**:FileField 的 MIME 清单里有 `image/avif`,这样 preserve 模式用户能直传 AVIF(不被 pb 拒收)。pb 不会生成 thumb,但 fallback 行为与 BMP/SVG 一致。
 
 **构建坑(关键)**:@jsquash/avif 内含多线程 worker(`avif_enc_mt.js`),Vite 默认 `worker.format='iife'` 无法打包 ESM-only 的 worker → 构建报 `Invalid value "iife" for option "worker.format"`。`app/astro.config.mjs` 必须显式配 `worker.format='es'` + `optimizeDeps.exclude` 排除 `@jsquash/*`。详见 [jSquash#37](https://github.com/jamsinclair/jSquash/issues/37)。
 
@@ -300,24 +281,9 @@ Go 路由与 `/api/realtime` 豁免——详见 `architecture-layering.md` §4.4
 
 ---
 
-## 7. 未完成项与风险
+## 7. Go 构建产物管理
 
-| 项目                     | 状态                                | 风险                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ------------------------ | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Astro 前端               | 已实现（2026-07-02）                | 博客前端：首页、文章页（SSR）、归档、搜索、时间线、分类/标签页；管理后台：11 个 admin 页面（文章编辑、用户管理、路由配置、审计日志等）、登录页、setup 引导页。调色盘/主题系统待后续完善（暗色模式已修复）。                                                                                                                                                                                                       |
-| ~~media S3 驱动~~        | 已实现 + 端到端测试覆盖(2026-06-28) | 通过 site.s3Config JSON 字段同步到 pb settings(`ApplyS3BackendToSettings`),pb `BaseApp.NewFilesystem()` 自动切 S3。secret 明文存 SQLite,用户需自管卷加密。集成测试(`vault/internal/media/s3_integration_test.go`,含 dedup 端到端用例 `TestS3Integration_DedupComponentsAgainstS3`)覆盖:同步、上传、`/api/files/...` 下载路由、`?thumb=` 缩略图生成、dedup hook —— 通过 MinIO dev-service 跑。**已知限制**:见 §6.3 |
-| ~~Waline 集成~~          | 已替换为 Artalk (2026-07-05)        | 改用 Artalk（Go+SQLite，~30MB，Artransfer-CLI 可迁移 Waline 数据）                                                                                                                                                                                                                                                                                                                                                |
-| ARM 多架构               | 未验证                              | 树莓派/ARM 服务器不可用                                                                                                                                                                                                                                                                                                                                                                                           |
-| ~~HTTP_ONLY 模式~~       | 已实现(2026-06-28)                  | `VANBLOG_HTTP_ONLY=1` 让 Caddy 只听 :80、不配 TLS app,外置反代终止 TLS。需外置反代传 `X-Forwarded-Proto: https`,否则 canonical URL 错。                                                                                                                                                                                                                                                                           |
-| ~~外置控制脚本~~         | 已实现(2026-06-28)                  | 仓库根 `vanblog.sh`,11 项菜单(install/config/start/stop/restart/update/log/backup/restore/maintenance/uninstall)。模板 compose 内嵌脚本,模板更新需重新分发脚本                                                                                                                                                                                                                                                    |
-| Caddy admin api 调用方式 | Go 已实现                           | routing-strategy.md §9 原计划用 JSVM $http,实际用 Go extend                                                                                                                                                                                                                                                                                                                                                       |
-| ~~Go markdown 包~~       | 已删除(2026-06-28)                  | 原本基于 goldmark 的 `internal/markdown` 是死代码,前端 `posts/[id].astro` 改用 marked + DOMPurify 后 Go 端零调用方。删除后 vault 测试全过,go.mod 同步去掉 goldmark 依赖                                                                                                                                                                                                                                           |
-
----
-
-## 8. Go 构建产物管理
-
-### 8.1 问题
+### 7.1 问题
 
 `go build ./cmd/gw/` 等无 `-o` 的构建命令会在当前目录生成二进制文件。反复运行后会污染工作区，且容易被 `git add -A` 不小心提交。
 
@@ -330,14 +296,14 @@ Go 路由与 `/api/realtime` 豁免——详见 `architecture-layering.md` §4.4
 | CI (`security-nuclei.yml`)  | `go build -o bin/vanblog .`           | ✅                   |
 | `.gitignore`                | `vault/vanblog` + `vault/bin/`        | ✅ (2026-07-20 补充) |
 
-### 8.2 教训
+### 7.2 教训
 
 1. **永远指定 `-o`** — 无论 Makefile 还是手册命令，统一使用 `go build -o bin/<name> ./cmd/<path>`。不要依赖默认行为（二进制丢当前目录）。
 2. **产物目录要进 `.gitignore`** — 即使 Makefile 写了 `-o bin/`，如果 `bin/` 没被 gitignore 保护，产物仍可能被提交。`vault/bin/` 就是一个活生生的遗漏。
 3. **`go build ./...` 只应在验证编译通过时使用**，不适合日常开发构建。日常开发用 `make` 或 `go build -o`。
 4. **Dockerfile 和 CI 必须统一用 `-o`**，不依赖 `WORKDIR` 隐含的当前目录行为——后者可读性差，也容易被目录结构调整破坏。
 
-### 8.3 推荐模式
+### 7.3 推荐模式
 
 ```makefile
 OUTDIR ?= bin

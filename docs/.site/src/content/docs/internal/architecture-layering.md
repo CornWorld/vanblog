@@ -113,9 +113,11 @@ JSVM **不适合**的场景:
 
 ### 4.1 包结构
 
+> 节选。完整的域清单以 `ls vault/internal` 为准（现有 28 个域）。
+
 ```
 vault/
-  main.go                         # pb bootstrap (~30 行)
+  main.go                         # pb bootstrap：构造各域 manager 后启动
   go.mod
   internal/
     article/
@@ -211,7 +213,7 @@ vault/
 | `sitemap`       | 54     | 68    | Sitemap XML 序列化                                      |
 | `migrationschema` | 28   | 67    | 导出/导入共享 schema                                    |
 | `traceid`       | 15     | 0     | 请求 trace id                                          |
-| **总计**        | 13,458 | 11,209 | 27 个域                                                |
+| **总计**        | 13,458 | 11,209 | 27 个域（2026-09-29 快照，之后新增的域未计入）                                                |
 
 **对比原项目**:原 NestJS provider 层 5012 行被 pb 原生能力大幅吸收——pb 自动提供
 `/api/collections/{name}/records` CRUD(分页/过滤/排序/关联展开)与 auth/权限规则,
@@ -254,8 +256,7 @@ JSVM 钩子直接使用 pb 原生全局 API
 > `internal/article/astro_revalidate.go` 在失效 POST 失败时把 tags 合并进
 > `pb_data/revalidate.pending.json`,后台循环(`startRevalidateRetry`,5s 节拍 +
 > 启动首扫)重放成功即删——发布后秒级自愈,不再等每日一班。失败仍写
-> `result="failure"` 审计行(admin 可见)。`site.displayOptions.revalidateSelfHeal`
-> 开关随之作废(无 UI 绑定,字段留在 schema 兼容旧数据)。
+> `result="failure"` 审计行(admin 可见)。旧的 `site.displayOptions.revalidateSelfHeal` 开关已无代码读取。
 
 > **审计在 Go 层**(2026-09-17 迁移):`internal/audit` 用**通配** `onRecord*Request`
 > 覆盖全部 collection(含 Pack 运行时建表),action 字符串与 row 形状与旧 JS 版
@@ -270,26 +271,7 @@ JSVM 钩子直接使用 pb 原生全局 API
 
 每个 manager 在 `New(app)` 时自挂所需的 hook（事件订阅、HTTP 路由、启动初始化）。main.go 只是构造清单 + `pb.Start()`：
 
-```go
-// vault/main.go
-func main() {
-    app := pocketbase.New()
-    jsvm.MustRegister(app, jsvm.Config{...})
-    migratecmd.MustRegister(app, app.RootCmd, migratecmd.Config{...})
-
-    // 每个 manager 自挂 pb hook。顺序只影响同事件 Bind 顺序，
-    // 无跨 manager 依赖。
-    _ = revisions.New(app)
-    _ = visits.New(app)
-    _ = media.New(app)
-    _ = article.New(app)
-    migration.RegisterRoutes(app)
-    _ = feed.New(app)
-    _ = caddy.New(app)
-
-    app.Start()
-}
-```
+`vault/main.go` 依次构造各域 manager（每个在 `New(app)` 里自挂 hook）再 `pb.Start()`。清单以那个文件为准，这里不抄。
 
 三种典型模式（来自实际代码）：
 
@@ -350,7 +332,7 @@ func New(app core.App) *Service {
 | 阶段接口（PhasePreServe / PhaseOnServe） | 本质还是主程序在做事，只是改写法。                                                                             |
 | 命名约定 + 强制接口                      | 「又臭又长」—— 一个文件 8 行 register 函数堆叠。                                                               |
 
-**所有 vanblog 自定义路由（来自各 Manager 的 OnServe，2026-09-29 实测 58 条）**：
+**vanblog 自定义路由**（2026-09-29 的快照，之后新增的路由未列入；完整清单用 `git grep -n 'se.Router\.' -- vault` 查）：
 
 | Manager     | 路由                                     | Handler                   |
 | ----------- | ---------------------------------------- | ------------------------- |
@@ -420,7 +402,7 @@ func New(app core.App) *Service {
 `routerAdd` 注册 `/api/vanblog/*` 同前缀路由会一并豁免——病态场景,接受。
 jsvm 池溢出不归还(pool.go 一次性 Runtime)**不上游报**:维护者已知情
 (源码注释自认"以后再调"),官方立场是钩子不进热路径——与本仓架构一致;
-缓解已全部本地完成,见 `lessons-learned.md` §3.3。若部署形态未来变为钩子
+缓解已全部本地完成,见 `lessons-learned.md` §3。若部署形态未来变为钩子
 进访客热路径或多租户可上传钩子,持生产数据再提。
 
 **Caddy Manager 的配置推送流程**（`internal/caddy/caddy.go::pushConfigToAdminAPI`）：
@@ -487,40 +469,7 @@ jsvm 池溢出不归还(pool.go 一次性 Runtime)**不上游报**:维护者已�
 
 ### 5.2 官方示例钩子 (pb_hooks/examples.pb.js)
 
-```javascript
-/// <reference path="./lib/vanblog.d.ts" />
-
-// 示例 1: 文章发布后发 webhook (使用 pb 原生的 $http)
-onRecordAfterCreateSuccess((e) => {
-  if (e.record.getString("status") !== "published") return;
-  $http.send({
-    method: "POST",
-    url: "https://hooks.slack.com/...",
-    body: JSON.stringify({
-      text: "新文章发布: " + e.record.getString("title"),
-    }),
-  });
-}, "posts");
-
-// 示例 2: 特定分类的文章自动加水印标记
-onRecordBeforeCreateRequest((e) => {
-  if (e.record.getString("category") === "photography") {
-    const tags = e.record.get("tags") || [];
-    tags.push("watermark-required");
-    e.record.set("tags", tags);
-  }
-}, "posts");
-
-// 示例 3: 记录自定义审计事件 (核心审计在 Go 层,用户只记自己的事件)
-onRecordCreateRequest((e) => {
-  e.next(); // 必须第一行——见 pocketbase-extension-contract.md 事实 11
-  const col = $app.findCollectionByNameOrId("audits");
-  const row = new Record(col);
-  row.set("action", "newsletter.subscribe");
-  row.set("target", e.record.id);
-  $app.save(row);
-}, "subscribers");
-```
+`vault/pb_hooks/examples.pb.js` 是学习样板，整个文件都在注释里、不执行任何钩子。七个示例：新文章发布后发 webhook；pathname 为空时从标题生成 slug；校验标签数量上限；每日访问统计汇总；给所有 API 响应加自定义头；记录自定义审计事件；失败审计行推送到自己的 webhook。文件开头有 Hook 契约说明，以文件为准，这里不抄。
 
 **特征**:每个钩子 < 20 行,使用 pb 原生 API,不做复杂逻辑。
 
@@ -659,21 +608,3 @@ func (imp *Importer) ImportZip(zipData []byte) (*Result, error) {
 | ------------ | ------- | ---------------------------------------------- |
 | `sdk/`       | ✅ 完成 | 共享类型定义 (Post/Tag/Category/SiteConfig 等) |
 | `sdk/client` | ✅ 完成 | PocketBase 客户端封装 (Astro SSR 使用)         |
-
----
-
-## 9. 与之前文档的关系
-
-本文件是 **架构分层的最终决策**，修正了之前 schema-design.md §4 "pb_hooks 事件映射"的定位：
-
-| 之前 (schema-design §4)              | 现在 (本文档)                                                                                                                                                                                                                                    |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 全部功能用 pb_hooks 实现             | 核心用 Go 业务层，扩展用 JSVM                                                                                                                                                                                                                    |
-| `OnRecordUpdateRequest` 写 revisions | Go hook 写 revisions                                                                                                                                                                                                                             |
-| `routerAdd` 实现迁移端点             | Go 直接注册路由 `/api/vanblog/migrate/*`                                                                                                                                                                                                         |
-| `$http.send` 调 Caddy                | Go `net/http` 调 Caddy                                                                                                                                                                                                                           |
-| `$os.writeFile` 写 md_output         | 前端 Astro 处理 markdown 渲染(markdown 管道位于 `app/src/lib/markdown/config.ts`,支持 shiki 代码高亮 + remark-math/rehype-katex + 自定义 remark-container/rehype-enhance/rehype-code-block + 用户注入的 `userRemarkPlugins`/`userRehypePlugins`) |
-| Go SDK + JSVM 绑定层                 | Go 业务层直挂 pb hook, 无中间绑定层                                                                                                                                                                                                              |
-
-**修正原因**: 用户反馈"运算代码不应在 JSVM", 且 pb 官方 JSVM 定位是"用户自定义扩展"不是"核心业务"。
-实际重构中 Go 业务包直接通过 `New(app)` 注册 pb hook, 不存在 `vanblog.*` JSVM 命名空间或中间绑定层。

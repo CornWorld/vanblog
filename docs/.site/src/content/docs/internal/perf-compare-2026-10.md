@@ -57,9 +57,9 @@ title: 性能对比:原版 van-blog vs 本重构版(2026-10)
 ## 结论
 
 1. **吞吐/延迟同级**:个人博客体量下都远超需求,差异在噪声内(c=20 一个 +5% 一个 -5% 交替)。宣传文案不要写"快 X 倍"。
-2. **内存同级,不是 80% 削减**:热态全部落在 ~370-420MB。空载下重构版反而多 ~165MB 固定成本——`--hooksPool=64` 的 V8 isolate 预热池 + Node theme host 常驻。原版内容灌入后(Next.js ISR 逐页渲染 + website 进程缓存)追平。
+2. **内存同级,不是 80% 削减**:热态全部落在 ~370-420MB。空载下重构版反而多 ~165MB 固定成本——`--hooksPool=64` 的 goja.Runtime 预热池 + Node theme host 常驻。原版内容灌入后(Next.js ISR 逐页渲染 + website 进程缓存)追平。
 3. **冷启动同级**(~4.2s vs 4.5s)。
-4. 真实差异在架构:1 容器 vs 2 容器(mongo 不可去)、SQLite 单文件 vs MongoDB 卷、三方栈持续维护 vs 停更。
+4. 真实差异在架构:1 容器 vs 2 容器(mongo 不可去)、SQLite 单文件 vs MongoDB 卷。
 
 ## 坑位记录(复现实验前必读)
 

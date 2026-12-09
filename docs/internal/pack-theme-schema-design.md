@@ -1,10 +1,10 @@
 # Pack/Theme 自定义 Schema 设计
 
-> **状态**：**已部分落地**（P1 + P3 完成；P2 经源码核实无需自研执行器）。目标读者：vanblog 维护者 / 后续实施 agent。
+> **状态**：**已落地**（P1–P4 完成；P2 经源码核实无需自研执行器；P4 的 `pack up` CLI 明确不做；P5 远期）。目标读者：vanblog 维护者 / 后续实施 agent。
 >
 > **一句话**：让 Pack（以及未来的 Theme）把「collection 的建表/改表（DDL）」作为自己的一部分声明出来，运行时/安装时自动 provision，而不是手写 `vault/pb_migrations/*.go` 并重建二进制。
 >
-> **前置阅读**：`docs/architecture-layering.md`（Go 业务层 + JSVM + Pack kernel）、`docs/theme-concepts.md`（平台层/主题）、`vault/internal/pack/`（Pack kernel 现状）。
+> **前置阅读**：`docs/internal/architecture-layering.md`（Go 业务层 + JSVM + Pack kernel）、`docs/developer/theme-implementer-guide.md` §0（平台层/主题）、`vault/internal/pack/`（Pack kernel 现状）。
 
 ---
 
@@ -20,6 +20,8 @@
 ---
 
 ## 1. 问题：扩展性是「伪装」的
+
+> 本节写的是本设计落地前的状态（手写 Go 迁移、Pack 不能自建 collection），留作背景。现状是 Pack 自带 `migrations/*.js`，启动时随 `RunAllMigrations()` 执行，见 §11。
 
 现在一个 Pack 的「schema」实际被拆成**两套、手动同步**，只有一套是真的可扩展的：
 
@@ -268,6 +270,3 @@ apis.Serve()
 2. Pack 迁移「已应用」状态的落点：专用 collection vs `_migrations` 命名空间化行。
 3. 迁移失败的事务边界：单迁移失败是否回滚整个 Pack 的迁移批，还是只标记该迁移失败。
 
-```
-
-```

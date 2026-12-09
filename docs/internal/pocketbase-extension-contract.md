@@ -3,7 +3,7 @@
 > **文档类型**：治理文档 / fact。目标：让下一个 agent / 维护者不再靠读 PB 源码 + 撞墙才能搞清边界。
 > **目标读者**：vanblog 维护者、后续实施 agent、写 Pack/Theme 扩展的人。
 > **版本依据**：PocketBase v0.40.4（`vault/go.mod` 锁定）。
-> **前置阅读**：`docs/architecture-layering.md`（三层架构）、`docs/pack-theme-schema-design.md`（Pack 自带 `migrations/*.js` 的设计）。
+> **前置阅读**：`docs/internal/architecture-layering.md`（三层架构）、`docs/internal/pack-theme-schema-design.md`（Pack 自带 `migrations/*.js` 的设计）。
 
 ---
 
@@ -72,7 +72,7 @@ vanblog 的扩展性不是 PB 白送的，而是由这些显式接线决定的�
 
 ### 事实 7：生产镜像只 COPY `vault/pb_hooks`，从不 COPY `vault/pb_migrations`
 
-- **事实**：Dockerfile prod `COPY vault/pb_hooks /pb_hooks`，没有 COPY `vault/pb_migrations`；早期放 `vault/pb_migrations/` 的 `.js` 迁移在 prod 是死代码（镜像里 `/pb_migrations` 不存在 → jsvm `filesContent` 返回空不报错）。（`Dockerfile:155`；`plugins/jsvm/jsvm.go:537-544`）
+- **事实**：Dockerfile prod `COPY vault/pb_hooks /pb_hooks`，没有 COPY `vault/pb_migrations`；早期放 `vault/pb_migrations/` 的 `.js` 迁移在 prod 是死代码（镜像里 `/pb_migrations` 不存在 → jsvm `filesContent` 返回空不报错）。（`plugins/jsvm/jsvm.go:537-544`）
 - **约束**：不要把「运行时执行的 JS 迁移」放 `vault/pb_migrations/` 指望 prod 生效；正确路径是 Pack 自带 `migrations/*.js` 由 `StageMigrations` stage。
 
 ### 事实 8：`Hook.Trigger` 是 forward chain：注册顺序=执行顺序，默认 handler 永远最后
@@ -133,6 +133,6 @@ vanblog 的扩展性不是 PB 白送的，而是由这些显式接线决定的�
 
 | 文档 | 关系 |
 | --- | --- |
-| `docs/architecture-layering.md` | 本文件不重复其「三层架构 / Go vs JSVM 功能分配 / 路由表」，只补充 **PB 机制的隐式边界** |
-| `docs/pack-theme-schema-design.md` | 本文件是其 §5/§6 的**已落地边界事实版**，把「设计」收敛成「契约」；实现细节留在那边 |
-| `docs/lessons-learned.md` | 本文件 §2 是「PB 扩展机制」专项版经验教训，通用版留在那边 |
+| `docs/internal/architecture-layering.md` | 本文件不重复其「三层架构 / Go vs JSVM 功能分配 / 路由表」，只补充 **PB 机制的隐式边界** |
+| `docs/internal/pack-theme-schema-design.md` | 本文件是其 §5/§6 的**已落地边界事实版**，把「设计」收敛成「契约」；实现细节留在那边 |
+| `docs/internal/lessons-learned.md` | 本文件 §2 是「PB 扩展机制」专项版经验教训，通用版留在那边 |

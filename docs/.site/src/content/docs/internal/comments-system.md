@@ -57,20 +57,9 @@ runtime/core-schema/models.js     ← 编译产物，Go 端用 goja 执行同一
 vault/internal/validation/        ← Go 校验（与前端同一套规则）
 ```
 
-交叉校验在 `sdk/src/models/site.ts` 的 `superRefine`：
+交叉校验在 `sdk/src/models/site.ts`：`SiteSchema = SiteFieldsSchema.and(CommentsBindingSchema)`。`CommentsBindingSchema` 是按 provider 展开的联合（`disabled` / `artalk` / `external` 各自绑定对应的 config schema），不用运行时 `superRefine` 回调，原生 schema 导出器也能校验。
 
-```ts
-}).superRefine((site, context) => {
-  if (
-    site.commentsProvider &&
-    !CommentsProviderConfigSchemas[site.commentsProvider].safeParse(site.commentsConfig).success
-  ) {
-    context.addIssue({ code: "custom", path: ["commentsConfig"], message: "..." });
-  }
-});
-```
-
-即：`commentsConfig` 必须与 `commentsProvider` 匹配，否则整份 `site` 校验失败。DB 层靠 JSONField 存原始 JSON，合法性由上面的 zod 规则在写入路径统一把关。
+即：`commentsConfig` 必须与 `commentsProvider` 匹配，否则整份 `site` 校验失败。DB 层靠 JSONField 存原始 JSON，合法性由同一套 zod 规则在写入路径统一把关。
 
 ### 2.2 后端提供时是否走 Caddy 统一出口？鉴权/换票/require admin 怎么处理？
 
@@ -93,17 +82,11 @@ vault/internal/validation/        ← Go 校验（与前端同一套规则）
 
 SDK 只负责**数据契约**：`commentsProvider` 枚举 + `commentsConfig` 的 zod schema（类型定义与校验）。SDK 里**没有**任何评论渲染、初始化、组件逻辑。
 
-真正的评论渲染在 **theme 层**：
-
-```
-themes/vanblog/src/components/Comments.astro
-```
-
-它根据 `site.commentsProvider` 分发：
+真正的评论渲染在 **theme 层**。`themes/vanblog/src/lib/layoutProps.ts` 的 `getPostCardLayoutProps` 按 `site.commentsProvider` 算出开关、按 `commentsConfig.server` 算出地址，交给 vendor 的 `PostCard`，由 `CommentArtalk.tsx` 同源加载 `{server}/dist/Artalk.{js,css}` 并 `Artalk.init(...)`。
 
 - `disabled` → 不渲染
-- `artalk` → 同源加载 `{server}/dist/Artalk.{js,css}` 并 `Artalk.init(...)`
-- `external` → `set:html` 原样注入 `commentsConfig.customScript`
+- `artalk` → 同源加载并初始化，是唯一有渲染实现的 provider
+- `external` → **主题侧没有渲染实现**：schema 和后台都接受它，但没有组件读取 `commentsConfig.customScript`，选了也出不来评论框
 
 这是正确的边界：**SDK 管数据契约，theme 管渲染**。评论能力属于 theme 的呈现层，不应该下沉进 SDK。
 
@@ -123,12 +106,11 @@ themes/vanblog/src/components/Comments.astro
 - 渲染：同源加载 Artalk 前端资源 + `Artalk.init`
 - 部署：内置 sidecar 或 compose 多容器，见 [`comments-artalk.md`](../guide/comments-artalk.md)
 
-### 3.3 `external` —— 任意第三方评论系统兜底
+### 3.3 `external` —— 任意第三方评论系统（配置可写，渲染未实现）
 
 - 配置：`{ customScript: string }`
-- `customScript` 是**完整 HTML/JS 片段**，由 theme 组件用 `set:html` **原样注入**（无 sanitize）
-- 适用：giscus、twikoo、Waline 自定义 embed 等任意第三方
-- 注意：`commentsConfig.customScript`（评论容器内注入）与 `site.customScript`（全局 JS 注入）是**两个独立字段**，不要混淆
+- schema 和后台都接受这个 provider，但主题侧没有读取 `commentsConfig.customScript` 的渲染点（见 §2.3）
+- 注意：`commentsConfig.customScript` 与 `site.customScript`（全局 JS 注入，`BaseLayout.astro`）是**两个独立字段**
 
 ---
 
@@ -170,12 +152,12 @@ SQLite 数据（/data/artalk 或独立卷）
 | 功能                         | 路径                                                              |
 | ---------------------------- | ----------------------------------------------------------------- |
 | SDK zod schema（单一事实源） | `sdk/src/models/fields.ts`                                        |
-| 交叉校验 superRefine         | `sdk/src/models/site.ts`                                          |
+| 交叉校验（CommentsBindingSchema） | `sdk/src/models/site.ts`                                          |
 | schema 编译产物              | `runtime/core-schema/models.js`                                   |
 | Go Caddy 路由生成            | `vault/internal/caddy/config_builder.go`                          |
 | 上游地址解析                 | `vault/internal/caddy/bootstrap.go`                               |
 | 通用 proxy strip 能力        | `vault/internal/caddy/translator.go`                              |
-| 评论前端渲染组件             | `themes/vanblog/src/components/Comments.astro`                    |
+| 评论前端渲染 | `themes/vanblog/src/lib/layoutProps.ts`、`themes/vanblog/src/vendor/CommentArtalk.tsx`                    |
 | admin 站点配置面板           | `app/src/pages/admin/site.astro`                                  |
 | 部署操作手册                 | `docs/guide/comments-artalk.md`                                     |
 | 存量 provider 迁移           | `vault/pb_migrations/1783500000_shrink_comments_provider_enum.go` |
