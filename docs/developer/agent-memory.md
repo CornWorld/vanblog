@@ -83,7 +83,7 @@ vanblog 内置 agent 每次 session 从零开始:重复决策、已踩过的坑�
 
 - pack.json 只用 `name` / `version` / `frontend`,**不要 `description`**(平台不识别,runtime 挂)
 - PoW verify 用 `"0".repeat(difficulty)` + `digest.startsWith(prefix)`;difficulty 钳制 `[1,4]`
-- 写 hook 前先 grep `pb-jsvm-types.d.ts` 确认全局签名
+- 写 hook 前先 grep PB 生成的 `<pb_data>/types.d.ts` 确认全局签名
 
 这些条目实时更新在 `<pb_data>/agent-memory/pack.md`(运行态);本文件不复制(防 S1 重复)。
 

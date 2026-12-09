@@ -79,14 +79,14 @@ Pack 是 vanblog 的扩展单元，通过 `pack.json` 描述自身，可携带�
 | `moments` | 说说/动态 | 短动态流 |
 | `online` | 当前在线 | 会话心跳在线人数 |
 | `live2d-companion` | — | Live2D 看板娘（widget 已 vendor 本地化） |
-> **权威 API 清单**：PB 0.39.5 启动时会把完整 JSVM 类型声明写入 hooks 目录（`types.d.ts`，787KB）——即 `docs/reference/pb-jsvm-types.d.ts`（仓库内留存，导出自 PB 0.39.5；运行时已是 v0.40.x，本页的版本结论同样基于 0.39，升级后未复测）。它声明了**全部**可用全局与签名（`routerAdd`/`routerUse`/`$app`/`$security`/`$apis`/`$dbx`/`$os`/`$filepath`/事件对象等）。**写 hook 前先 `grep` 这份文件确认 API 存在与签名**，例如：
+> **权威 API 清单**：PocketBase 启动时会把完整的 JSVM 类型声明生成为 `types.d.ts`，放在数据目录（v0.40.x 是 `<pb_data>/types.d.ts`，容器里默认 `/pb_data/types.d.ts`；0.39.x 在 hooks 目录）。它声明了**全部**可用全局与签名（`routerAdd`/`routerUse`/`$app`/`$security`/`$apis`/`$dbx`/`$os`/`$filepath`/事件对象等）。**写 hook 前先 `grep` 这份文件确认 API 存在与签名**，例如：
 >
 > ```bash
-> grep -n "declare function routerAdd" docs/reference/pb-jsvm-types.d.ts
-> grep -n "namespace \$security" docs/reference/pb-jsvm-types.d.ts
+> grep -n "declare function routerAdd" /pb_data/types.d.ts
+> grep -n "namespace \$security" /pb_data/types.d.ts
 > ```
 >
-> 升级 PB 后此文件需随版本同步（从新版本 `plugins/jsvm/internal/types/generated/types.d.ts` 重新复制）。
+> 本页关于 PB 行为的结论基于 0.39.x，升级到 v0.40.x 后没有逐条复测。
 
 ### 顶层限制
 
