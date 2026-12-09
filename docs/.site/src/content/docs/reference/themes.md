@@ -4,7 +4,7 @@ title: 主题参考
 
 # 主题 — 事实 (SSOT)
 
-> 主题作者手册见 [theme-implementer-guide.md](../developer/theme-implementer-guide.md)（950+ 行契约文档）。
+> 主题作者手册见 [theme-implementer-guide.md](../developer/theme-implementer-guide.md)。
 
 ## 三层模型
 
@@ -20,7 +20,7 @@ title: 主题参考
 
 | 主题              | 定位                                                                                            |
 | ----------------- | ----------------------------------------------------------------------------------------------- |
-| `vanblog`（默认） | 旗舰主题：从原版 mereithhh 前端迁移的完整视觉主题，自带 BaseLayout、全套组件、11 个 public 页面 |
+| `vanblog`（默认） | 旗舰主题：从原版 mereithhh 前端迁移的完整视觉主题，自带 BaseLayout、全套组件和全部公开页面 |
 | `base`            | minimal 兜底主题：纯布局 + 简单颜色，用于验证后端能力 + 降级                                    |
 
 首次启动默认主题 `vanblog`（`VANBLOG_DEFAULT_THEME`，见 [配置](configuration.md)）。
@@ -30,7 +30,7 @@ title: 主题参考
 - 每个主题是独立 Astro 项目，通过 `@vanblog/base/*` alias 引用平台层。
 - 覆盖 base 组件保留所有 props（可加 optional 新 props）。
 - admin / login / setup 是平台层 control plane，主题不编译它们。
-- 运行期按 `site.activeTheme` 切换（后台「外观」页）。
+- 运行期按 `site.activeTheme` 切换（后台「站点配置 → 外观」）。
 
 ## 主题设置（settings）
 
@@ -46,7 +46,7 @@ title: 主题参考
 
 ## 安装 / 切换
 
-- **切换**：后台「外观」→ 选择主题（实时预览）。
+- **切换**：后台「站点配置 → 外观」→ 选择主题（实时预览）。
 - **运行时新增**：把主题（含 `dist/`）放进 `VANBLOG_THEMES_DIR`（默认 `/var/lib/vanblog/themes`）。prod 下 fsnotify 自动检测重扫；后台「重新加载主题」按钮兜底。
 - **CLI**：`./vanblog.sh pack theme install <dir|zip>` / `remove <name>` / `list`。
 - ⚠️ **自建主题必须带解析链**：在主仓之外构建的 `dist/` 里对平台依赖（`piccolore` 等）和主题自身依赖是**裸导入**，运行时从主题目录向上解析。只把 `theme.json + dist/` 拷进主题卷而没有 `node_modules` 时，一选中该主题就是**全站 500**，错误只出现在容器日志：

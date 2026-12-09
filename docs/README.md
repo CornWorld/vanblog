@@ -7,7 +7,7 @@ title: Vanblog 文档
 > 面向用户的文档索引。开发者/贡献者文档见 [docs/developer/](developer/README.md)。
 > 文档质量契约见 [docs/quality/doc-standard.md](quality/doc-standard.md)。
 
-**Vanblog** 是一款基于 **PocketBase + Astro** 重构的个人博客系统（原版由 mereithhh 开发，已停止维护）。目标：开箱即用、高性能、数据自我控制、有限的扩展性。
+**Vanblog** 是一款基于 **PocketBase + Astro** 重构的个人博客系统（原版由 mereithhh 开发，基于 NestJS + Next.js + MongoDB）。目标：开箱即用、高性能、数据自我控制、有限的扩展性。
 
 ## 快速上手（按读者 level）
 
@@ -21,7 +21,6 @@ title: Vanblog 文档
 | 部署评论（Artalk 同源）    | [评论集成 (运维)](guide/comments-artalk.md)  |
 | 写文章 / 换主题 / 后台功能 | [功能使用 (进阶)](guide/features.md)         |
 | 遇到问题先查这里           | [FAQ](faq.md)                              |
-| 体验 / 部署 Demo 站        | [Demo 站](guide/demo.md)                   |
 
 ## 参考文档（事实，按系统细分）
 

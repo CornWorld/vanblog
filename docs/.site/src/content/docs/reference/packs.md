@@ -47,9 +47,13 @@ Pack 是 vanblog 的扩展单元，通过 `pack.json` 描述自身，可携带�
 - `frontend/`（styles/scripts/static）与 `nav`:**装进卷即生效**(清单每请求
   重组;已缓存页面最迟 `maxAge`(默认 300s)后刷新,`PUT /api/vanblog/custom-code`
   会主动触发缓存失效)。
+- `hooks/*.pb.js`:**只在 PocketBase 启动时装载**。全部 pack 的钩子在进程启动时
+  一次性写入 PB 的 hooks 目录,没有运行时重载——新增或修改钩子后要重启服务才生效:
+  admin-only `POST /api/vanblog/system/restart`,之后轮询 `/api/health` 等恢复 200。
+  不要并发调用。
 - `pages/*.astro`:**仍是 build-time**(需编译,内置 pack 随镜像/主题构建烧入)。
   运行时安装的 pack 没有编译产物,`/p/<name>` 页面 404——hooks/migrations/schema
-  照常生效。
+  照常生效(钩子需重启,见上)。
 
 ## 自定义代码(admin)
 
@@ -62,7 +66,7 @@ Pack 是 vanblog 的扩展单元，通过 `pack.json` 描述自身，可携带�
 
 ## 生命周期与安装位置
 
-- 内置 Pack：镜像内（`/build/packs`，只读）。
+- 内置 Pack：镜像内（`/packs`，只读）。
 - 用户 Pack：持久卷 `VANBLOG_PACKS_DIR`（默认 `/var/lib/vanblog/packs`）。**用户覆盖优先**。
 - `vanblog.sh pack list` 列出已安装 Pack；`pack status` 看生命周期状态；`pack plan` 部署预检（只读）；`pack inspect <name>` 看详情；`pack add <name>` 添加本地覆盖。
 - 新写 Pack：`node scripts/build/pack-init.mjs <name> [dest]`（模板在 `scripts/pack-template/`，含 `__NAME__` 占位替换与 hook 文件重命名）。
@@ -75,7 +79,7 @@ Pack 是 vanblog 的扩展单元，通过 `pack.json` 描述自身，可携带�
 | `moments` | 说说/动态 | 短动态流 |
 | `online` | 当前在线 | 会话心跳在线人数 |
 | `live2d-companion` | — | Live2D 看板娘（widget 已 vendor 本地化） |
-> **权威 API 清单**：PB 0.39.5 启动时会把完整 JSVM 类型声明写入 hooks 目录（`types.d.ts`，787KB）——即 `docs/reference/pb-jsvm-types.d.ts`（仓库内留存，与运行时同版本）。它声明了**全部**可用全局与签名（`routerAdd`/`routerUse`/`$app`/`$security`/`$apis`/`$dbx`/`$os`/`$filepath`/事件对象等）。**写 hook 前先 `grep` 这份文件确认 API 存在与签名**，例如：
+> **权威 API 清单**：PB 0.39.5 启动时会把完整 JSVM 类型声明写入 hooks 目录（`types.d.ts`，787KB）——即 `docs/reference/pb-jsvm-types.d.ts`（仓库内留存，导出自 PB 0.39.5；运行时已是 v0.40.x，本页的版本结论同样基于 0.39，升级后未复测）。它声明了**全部**可用全局与签名（`routerAdd`/`routerUse`/`$app`/`$security`/`$apis`/`$dbx`/`$os`/`$filepath`/事件对象等）。**写 hook 前先 `grep` 这份文件确认 API 存在与签名**，例如：
 >
 > ```bash
 > grep -n "declare function routerAdd" docs/reference/pb-jsvm-types.d.ts

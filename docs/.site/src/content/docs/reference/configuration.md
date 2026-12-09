@@ -5,7 +5,7 @@ title: 配置参考
 # 配置参考（环境变量 + site 字段）
 
 > 本文是**事实（SSOT）**。使用文档引用这里，不要复制内容。
-> 硬事实来源：`docker/entrypoint.prod.sh`、`docker/entrypoint.dev.sh`、`docker-compose.yml`。如代码变更，改这里并保持与代码一致。
+> 硬事实来源：`docker/entrypoint.prod.sh`、`docker/entrypoint.dev.sh`、`docker-compose.yml`。表里只收运维会改的变量，完整清单看这几个脚本。如代码变更，改这里并保持与代码一致。
 
 ## 一、容器环境变量（VANBLOG\_\*）
 
@@ -17,6 +17,7 @@ title: 配置参考
 | `VANBLOG_CADDY_LOG_LEVEL` | 否         | `warn`              | Caddy 日志级别：`debug` / `info` / `warn` / `error`。                  |
 | `VANBLOG_DATA_DIR`        | 否         | `/pb_data`          | PocketBase 数据目录（SQLite + 上传文件）。                             |
 | `VANBLOG_DEFAULT_THEME`   | 否         | `vanblog`           | 首次启动的默认主题（旗舰主题名）。                                     |
+| `VANBLOG_DEMO`            | 否         | （空）              | 设为 `1` 进入演示模式，封禁备份、迁移、路由、重启等危险接口。只给公开 Demo 站用，见 [demo.md](../guide/demo.md)。 |
 
 ### 主题 / Pack
 
@@ -25,6 +26,7 @@ title: 配置参考
 | `VANBLOG_THEMES_DIR`         | 否   | `/var/lib/vanblog/themes` | 用户主题覆盖层（可写卷，**用户优先**）。                 |
 | `VANBLOG_THEMES_BUILTIN_DIR` | 否   | `/build/themes`           | 内置主题只读目录（镜像内）。两者合并，用户覆盖同名优先。 |
 | `VANBLOG_ADMIN_DIST_DIR`     | 否   | `/build/app/dist`         | 管理后台 SSR 产物目录（镜像内）。                        |
+| `VANBLOG_PALETTES_DIR`       | 否   | `/build/hooks/palettes`   | 调色盘目录。主题自带的 `palettes/` 放这里才会被枚举。    |
 | `VANBLOG_PACKS_DIR`          | 否   | （未设）                  | 本地 Pack 覆盖目录（传给 pb 的 `--packsDir`）。          |
 
 ### 反代 / TLS
@@ -42,11 +44,16 @@ title: 配置参考
 
 ### 内部地址（一般不用改）
 
-| 变量           | 说明                                                        |
-| -------------- | ----------------------------------------------------------- |
-| `PB_URL`       | PocketBase 内部地址（容器内默认 `http://127.0.0.1:8090`）。 |
-| `ASTRO_URL`    | Theme Host 内部地址（容器内默认 `http://127.0.0.1:4321`）。 |
-| `VANBLOG_MODE` | `dev` 镜像运行时设为 `dev`（dev entrypoint 注入）。         |
+| 变量                 | 说明                                                                                       |
+| -------------------- | ------------------------------------------------------------------------------------------ |
+| `PB_URL`             | PocketBase 内部地址（容器内默认 `http://127.0.0.1:8090`）。                                |
+| `ASTRO_URL`          | Theme Host 内部地址（容器内默认 `http://127.0.0.1:4321`）。                                 |
+| `VANBLOG_MODE`       | 镜像构建期写死：`dev` target 为 `dev`，其余为 `prod`。                                      |
+| `VANBLOG_PB_BIND`    | PocketBase 监听地址，默认 `127.0.0.1:8090`（只在容器内可达）。改了就是绕过 Caddy 直连 PB。 |
+| `VANBLOG_GOMEMLIMIT` | Go 内存软上限。默认取容器内存限额的 80%；容器没设限额时不设。填字节数或 `off`。            |
+| `VANBLOG_GOGC`       | Go GC 触发比，默认 `50`。                                                                   |
+| `VANBLOG_HOOKS_POOL` | JSVM 运行时预热池大小，默认 `64`。池子打满后新建的运行时每个约 40–50MB，且不归还池子。     |
+| `VANBLOG_RUN_USER`   | 降权后的运行用户，默认 `vanblog`。                                                          |
 
 ## 二、Artalk 环境变量（外部 Artalk 容器用）
 
