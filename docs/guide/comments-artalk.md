@@ -17,16 +17,17 @@ VanBlog 内置 Artalk 评论系统的支持，提供两种部署方式，**都�
 
 ## 方式一：内置 sidecar（单容器）
 
-Artalk 二进制已内置在 prod 镜像里（构建期下载，`--build-arg ARTALK_VERSION=vX.Y.Z` 可覆盖版本，默认 `v2.10.0`）。
+Artalk 二进制在单独的 `prod-artalk` 镜像里（Dockerfile 的 `prod-artalk` target，构建期下载 Artalk，`--build-arg ARTALK_VERSION=vX.Y.Z` 可覆盖版本，默认 `v2.10.0`）；`prod` 镜像不含它。
 
-### 1. 启用
+### 1. 准备镜像
 
-在 `docker-compose.yml` 的 `vanblog` 服务里取消注释：
+CI 目前只发布 `prod` 和 `dev` 两个镜像，`prod-artalk` 要自己构建。这个 target 下载的是 linux/amd64 二进制，arm64 机器上构建出来的镜像跑不了 Artalk：
 
-```yaml
-environment:
-  - 选择 `prod-artalk` 镜像，并在首次 `/setup` 向导中启用内置 Artalk
+```bash
+docker build --target prod-artalk -t vanblog:prod-artalk .
 ```
+
+把 `docker-compose.yml` 里 vanblog 服务的 `image:` 换成它，启动后在首次 `/setup` 向导里选择「启用内置 Artalk」。
 
 同时确认 vanblog 服务已挂载 Artalk 数据卷（`docker-compose.yml` 里默认已带）：
 
@@ -89,7 +90,7 @@ services:
 
 ## Artalk 管理员账号初始化
 
-Artalk 管理员不通过命令行初始化。选择 `prod-artalk` 镜像后，首次打开 `/setup` 时可以直接选择启用 Artalk，并填写 Artalk 管理员 email/password；VanBlog 会生成配置并完成账号初始化。
+选择 `prod-artalk` 镜像后，首次打开 `/setup` 时可以直接选择启用 Artalk，并填写 Artalk 管理员 email/password；VanBlog 会生成配置并完成账号初始化。之后要改账号，用 Artalk 自带的 `artalk admin` 命令（见下文 SSO 一节）。
 
 账号由 `/setup` 向导创建。Artalk 管理员 email 建议与 VanBlog 管理员 email 保持一致，这样后续 SSO 免二次登录可以按 email 映射为 Artalk 管理员。
 

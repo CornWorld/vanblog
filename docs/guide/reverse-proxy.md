@@ -15,14 +15,6 @@ title: 反代与安全
 
 **必须**：反代传递 `X-Forwarded-Proto: https`，否则 Astro 生成的 canonical URL 会是 `http://`（SEO 错误）。
 
-最小 Caddy 反代：
-
-```caddyfile
-example.com {
-    reverse_proxy vanblog:80
-}
-```
-
 ## 外置反代 + HTTPS 双向示例（Caddy）
 
 ```caddyfile
@@ -40,7 +32,7 @@ example.com {
 | `X-Forwarded-Proto` | 必须透传 `https`（HTTP_ONLY 时） |
 | 8080 管理端口 | 明文 HTTP，**仅应急**，用完即关 |
 | `site.allowedDomains` | setup 后为白名单；改错会把自己锁在门外 → `./vanblog.sh maintenance` |
-| S3 secret | 明文存 SQLite，备份/卷需加密（LUKS/BitLocker） |
+| S3 secret | 明文存 SQLite，备份/卷需加密（如 LUKS），见 [SECURITY](../../SECURITY.md) |
 | 保持最新版本 | 依赖安全修复只在最新版 |
 
 ## 常见错误排查

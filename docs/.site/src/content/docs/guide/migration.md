@@ -4,7 +4,7 @@ title: 从原版迁移
 
 # 从原版迁移（迁移）
 
-面向从原版 Vanblog（mereithhh/van-blog，已停止维护）迁移到本重构版的用户。
+面向从原版 Vanblog（[mereithhh/vanblog](https://github.com/Mereithhh/vanblog)）迁移到本重构版的用户。
 
 迁移原则：**原版数据只读不写、新旧双轨并行、验证通过再切流量**。全程不碰原版的 MongoDB 和文件卷，随时可以回退。
 

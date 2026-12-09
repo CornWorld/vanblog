@@ -10,7 +10,7 @@ title: FAQ
 
 ### 拉不到镜像 / 很慢
 
-- 中国网络访问 `ghcr.io` 慢或失败。一键脚本会自动切国内镜像 `registry.cn-beijing.aliyuncs.com/cornworld/vanblog`；手动部署可用 `VANBLOG_CN_IMAGE` 指定国内源。
+- 中国网络访问 `ghcr.io` 慢或失败。一键脚本会自动切国内镜像 `registry.cn-beijing.aliyuncs.com/cornworld/vanblog`；手动部署只能直接改 compose 里的 `image:`（`VANBLOG_CN_IMAGE` 是一键脚本的变量，compose 不读）。
 
 ### 访问 https://IP 打不开 / 证书错误
 
@@ -49,7 +49,7 @@ title: FAQ
 
 ### 评论不显示
 
-默认未启用 Artalk。使用 `prod-artalk` 镜像后，在首次 `/setup` 向导中选择是否启用；也可以通过 `VANBLOG_ARTALK_UPSTREAM` 接入外部实例。见 [配置参考](reference/configuration.md)。
+默认未启用 Artalk。启用有两条路：内置 sidecar（需要 `prod-artalk` 镜像，在 `/setup` 向导里开启），或用 `VANBLOG_ARTALK_UPSTREAM` 接外部实例。步骤见 [Artalk 评论集成](guide/comments-artalk.md)。
 
 ### 图片上传不支持某些格式缩略图
 
