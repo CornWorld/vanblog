@@ -4,7 +4,7 @@ Vanblog dev 容器（`VANBLOG_MODE=dev`）。三服务：PocketBase `:8090`、As
 
 ## 环境
 
-`. /etc/vanblog/agent.env` 取 `PB_URL`、`ASTRO_URL`、`VANBLOG_EMAIL`。admin 密码**不由容器输出**——跑 `curl -s $PB_URL/api/vanblog/setup/status` 判断是否首次启动：返回未初始化就引导用户完成 setup，已初始化则向用户索取密码。
+`. /etc/vanblog/agent.env` 取 `PB_URL`、`ASTRO_URL`、`VANBLOG_DATA_DIR`；`VANBLOG_EMAIL` 在容器环境变量里。admin 密码**不由容器输出**——跑 `curl -s $PB_URL/api/vanblog/setup/status` 判断是否首次启动：返回未初始化就引导用户完成 setup，已初始化则向用户索取密码。
 
 SDK：`createVanblogClient({ url: process.env.PB_URL })`，登录 `pb.collection('users').authWithPassword(email, password)`。
 
@@ -27,8 +27,7 @@ node scripts/build/theme-init.mjs <name>   # 脚手架新主题
 
 本机 `docker build`:本网络不可达 `proxy.golang.org` 时, 必须带
 `--build-arg GOPROXY=https://goproxy.cn,direct --build-arg NPM_MIRROR=https://registry.npmmirror.com`
-（Dockerfile 头注释的文档化入口,`build_dev_image` 会透传;2026-09-18 实测
-全冷 ~4 分钟）。宿主机重启会丢 Docker 基础镜像缓存,首次构建需重拉。
+（Dockerfile 头注释的文档化入口,`build_dev_image` 会透传）。宿主机重启会丢 Docker 基础镜像缓存,首次构建需重拉。
 npmmirror 偶发瞬时失败,重试即可。
 
 改任何 `themes/*/astro.config.mjs` 或 `app/integrations/` 后，所有 theme 都要 rebuild。

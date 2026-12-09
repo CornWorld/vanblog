@@ -1,37 +1,41 @@
+---
+name: vanblog
+description: VanBlog 开发流程（给 agent 用）——主题开发与覆盖、版本升降级、从 mereithhh/vanblog 迁移数据、Pack 开发、站点与调色盘配置。只写流程和检查清单，领域知识用时现读 docs/。
+---
+
 # VanBlog Dev Skill
 
 Use this skill when the user asks about:
 
 - Developing or customizing VanBlog themes
 - Upgrading or downgrading VanBlog versions
-- Migrating data from mereithhh/vanglog or other forks
+- Migrating data from mereithhh/vanblog or other forks
 - Developing VanBlog Packs (extensions)
 - Editing content, site settings, or palette configurations
 
 ## Knowledge Layer
 
-**This file is orchestration only.** For domain knowledge, always read `docs/` live:
+**This file is orchestration only.** Domain knowledge lives in `docs/` and is read at use time. Never restate facts here (endpoints, limits, defaults, commands) — they drift.
 
-- `docs/developer/theme-implementer-guide.md` — Theme system architecture + concept model, S0/S1/S2 contracts, overrides
-- `docs/internal/theme-host-design.md` — Theme host internals, loading mechanism
-- `docs/reference/deployment.md` — Deploying VanBlog (facts)
-- `docs/developer/sdk-design.md` — Vanblog SDK architecture
-- `docs/internal/architecture-layering.md` — Overall project layering
+| Task | Read first |
+| --- | --- |
+| Themes | `docs/developer/theme-implementer-guide.md`, `docs/internal/theme-host-design.md` |
+| SDK | `docs/developer/sdk-design.md` |
+| Packs | `docs/reference/packs.md` (facts), `docs/guide/packs.md` (usage) |
+| Migration | `docs/guide/migration.md` (steps), `docs/reference/backup.md` (protocol) |
+| Deployment | `docs/reference/deployment.md` |
+| Layering | `docs/internal/architecture-layering.md` |
 
-For environment, source `. /etc/vanblog/agent.env` for `PB_URL`, `ASTRO_URL`, `VANBLOG_EMAIL`.
+`AGENTS.md` holds the rules that apply to every task — restricted paths, build and test commands, the S0/S1/S2 rule of thumb, dry-run before destructive operations. Read it; it is not repeated here.
+
+For the environment, source `. /etc/vanblog/agent.env`. Authentication follows `AGENTS.md` §环境 — `agent.env` carries no token and no password.
 
 ## Schema Verification
 
 When creating or editing a schema-shaped payload (`site`, `pack.json`, theme config, or SDK model data):
 
 1. Treat `sdk/src/models/` as the authority. Do not invent field names or enum values.
-2. Before sending a payload to PB, validate it through the authenticated agent validation endpoint (dev container only — prod does not register agent routes) when `PB_TOKEN` is available:
-   ```bash
-   curl -s "$PB_URL/api/vanblog/agent/validate" \
-     -H "Authorization: $PB_TOKEN" \
-     -H 'Content-Type: application/json' \
-     --data @payload.json
-   ```
+2. Before sending a payload to PB, preflight it through the agent validation endpoint (dev container only — prod does not register agent routes). It is admin-only: authenticate as `AGENTS.md` §环境 describes, then send the payload as the JSON body of `POST $PB_URL/api/vanblog/agent/validate`.
 3. If the response contains `"valid":false`, fix every item in `issues` and validate again. Do not ignore an issue or save the invalid payload.
 4. PB record saves still perform the final runtime validation. The endpoint is a preflight check, not a replacement for the runtime guard.
 
@@ -39,66 +43,32 @@ Do not run this check for ordinary Markdown, CSS, or source-code edits unless th
 
 ## Cross-Session Memory
 
-Sessions start from zero — pi has no cross-session knowledge. Vanblog keeps
-agent memory as **plain Markdown files** under `<pb_data>/agent-memory/`
-(`$VANBLOG_DATA_DIR` from agent.env, default `/pb_data`), persisted with the
-data volume. **Read before acting, append after finishing.**
+Sessions start from zero — pi has no cross-session knowledge. VanBlog keeps agent memory as plain Markdown files on the data volume. **Read before acting, append after finishing.**
 
-### Read (session start)
+- **Session start** — read the memory files for the task's domain:
 
-Before starting any task, read the memory files relevant to the task domain:
+  ```bash
+  . /etc/vanblog/agent.env
+  MEM_DIR="${VANBLOG_DATA_DIR:-/pb_data}/agent-memory"
+  ls "$MEM_DIR" 2>/dev/null && cat "$MEM_DIR"/*.md 2>/dev/null
+  ```
 
-```bash
-. /etc/vanblog/agent.env
-MEM_DIR="${VANBLOG_DATA_DIR:-/pb_data}/agent-memory"
-ls "$MEM_DIR" 2>/dev/null && cat "$MEM_DIR"/*.md 2>/dev/null
-```
+  Apply `active` entries as prior context — decisions and lessons from earlier sessions, not speculative advice. Ignore `status: superseded` entries.
+- **Task done** — append what a later session needs: decisions, lessons, user preferences, gotchas. Not transient facts. Never secrets.
 
-Apply active entries as prior context — they are decisions/lessons from
-earlier sessions, not speculative advice. Ignore `status: superseded` entries.
-
-### Append (after task completion)
-
-Record decisions, lessons, and preferences that will matter in future
-sessions. One entry per file per domain, newest first:
-
-```markdown
-## 2026-09-03 — 主题 override 检查
-- status: active
-- domain: theme
-- 升级后必须逐个 diff themes/*/src/base-overrides/<rel> vs app/src/<rel>,
-  按 S0/S1/S2 判断影响;S0 永远稳定、S1 可加不可减、S2 无保证
-```
-
-Rules:
-
-- **Write only durable knowledge**: decisions, lessons, user preferences,
-  gotchas. Never transient facts (a port that changed this run, a temp fix).
-- **Domain files**: `theme.md`, `migration.md`, `pack.md`, `upgrade.md`,
-  `general.md` — one file per task domain, so future sessions read only what
-  they need. Create a file when a domain first appears.
-- **Status lifecycle**: new entries are `active`. When a later entry
-  supersedes an earlier one, mark the earlier `status: superseded` — do not
-  delete it (history matters, and superseded entries are ignored on read).
-- **Prefer docs over memory**: if a fact belongs in `docs/` (authoritative,
-  versioned), write it there instead — memory is for experience, docs are for
-  reference. Cross-reference the docs path in the entry when relevant.
-- **Never store secrets** in memory files (API keys, passwords, tokens).
+Location, file-per-domain layout, entry format and the status lifecycle: `docs/developer/agent-memory.md` §2.
 
 ## Theme Development Workflow
 
-## Theme Development Workflow
-
-1. **Read** `docs/developer/theme-implementer-guide.md` (concept model + S0/S1/S2)
-2. Understand the S0/S1/S2 contract levels
-3. **Do not touch** restricted override paths: `themes/*/src/base-overrides/{pages/admin,pages/api,lib,loaders}/`
-4. Build validation: `cd themes/<name> && pnpm build`
-5. Type checking: `cd themes/<name> && pnpm check`
+1. Read `docs/developer/theme-implementer-guide.md` (concept model + S0/S1/S2).
+2. Check every override path you plan to touch against the restricted paths in `AGENTS.md`「禁区」.
+3. Validate with the build and type-check commands listed in `AGENTS.md`「构建与测试」.
 
 ## Version Upgrade / Downgrade
 
-1. **Read** `docs/internal/theme-host-design.md` — understand theme loading mechanism
-2. Check theme override compatibility:
+1. Read `docs/internal/theme-host-design.md` — understand theme loading mechanism.
+2. List every theme's overrides:
+
    ```bash
    for theme in themes/*/; do
      name=$(basename "$theme")
@@ -106,44 +76,18 @@ Rules:
      find "$theme/src/base-overrides" -type f | sed "s|$theme/src/base-overrides/||"
    done
    ```
-3. S0 contract violations fail at build time — do not attempt to work around
-4. S1/S2 changes: review diffs between versions, adapt overrides
 
-## Data Migration (mereithhh/VanBlog)
+3. Diff each override against its base file and judge the impact by S0/S1/S2 (`AGENTS.md`「迁移与升级」). S0 violations fail at build time — do not attempt to work around them; adapt the override.
 
-1. Check migration endpoint availability:
-   ```bash
-   curl -s $PB_URL/api/vanblog/setup/status
-   ```
-2. Import endpoint: `POST /api/vanblog/migrate/import` (body=JSON, 100MB limit, transactional)
-3. Migration module: `vault/internal/migration/` — read before running
+## Data Migration (mereithhh/vanblog)
+
+1. Read `docs/guide/migration.md` (the steps) and `docs/reference/backup.md` §数据迁移 (the protocol: body format, size limit, what the transaction covers).
+2. Read `vault/internal/migration/` before running an import.
+3. Follow the guide as written. Do not improvise endpoints or limits from memory.
 
 ## Pack Development
 
-1. Reference a working pack: `packs/bookmarks/` — the canonical example
-2. Pack structure: `pack.json` + `hooks/` (JSVM) + `pages/` (Astro)
-3. SDK: consumed as TS source in-tree (Vite noExternal) — no build step exists or is needed
-4. Load: Pack hooks are staged at PocketBase startup only — there is no runtime restage. After writing a new pack, trigger a supervised service restart so the pack takes effect:
-   ```bash
-   curl -X POST "$PB_URL/api/vanblog/system/restart" -H "Authorization: $PB_TOKEN"
-   ```
-5. Wait for recovery: poll `$PB_URL/api/health` until it returns 200 (~5-15s downtime).
-6. Test: verify pack hooks respond (curl the endpoints) and frontend scripts inject correctly.
-
-## Build Commands
-
-```bash
-pnpm --filter vanblog-app build      # Admin SSR app
-cd themes/<name> && pnpm dev         # Theme HMR
-cd themes/<name> && pnpm build       # Theme build validation
-cd themes/<name> && pnpm check       # Astro type check
-cd vault && go build -o bin/vanblog . # Go backend binary
-```
-
-## Constraints
-
-- **Do not modify**: `app/src/pages/admin/**`, `app/src/pages/api/**`, `app/src/lib/**`, `app/src/loaders/**`, `app/src/middleware.*`, `app/src/live.config.*`, `vault/pb_migrations/*.go`, `sdk/src/` public API signatures
-- CSS: always use `var(--color-*)` tokens, never hardcode colors
-- Theme overrides: preserve all existing props, add optional new props only
-- Destructive operations (data deletion, schema changes): dry-run first, confirm with user
-- Service restart: `POST /api/vanblog/system/restart` causes ~5-15s API downtime; poll `/api/health` afterward. Do not call restart concurrently.
+1. Read `docs/reference/packs.md` — `pack.json` format, what takes effect when, hook API limits. `packs/bookmarks/` is the working example to copy from.
+2. Scaffold a new pack with the command in `docs/reference/packs.md`「生命周期与安装位置」.
+3. Pack hooks are loaded only when PocketBase starts. After adding or changing a hook, restart the service the way `docs/reference/packs.md`「前端生效边界」describes, then poll `$PB_URL/api/health` until it returns 200. Never call restart concurrently.
+4. Test: hook routes respond, frontend scripts inject on the page.
