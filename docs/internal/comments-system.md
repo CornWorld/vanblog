@@ -140,20 +140,3 @@ SQLite 数据（/data/artalk 或独立卷）
 | compose 外部容器 | 使用 `VANBLOG_ARTALK_UPSTREAM=artalk:23366` 接入外部实例 |
 
 是否启用由持久化的 `site.commentsProvider` 决定；`VANBLOG_ARTALK_UPSTREAM` 只表示外部上游地址，不负责启用 Artalk。
-
----
-
-## 5. 相关文件索引
-
-| 功能                         | 路径                                                              |
-| ---------------------------- | ----------------------------------------------------------------- |
-| SDK zod schema（单一事实源） | `sdk/src/models/fields.ts`                                        |
-| 交叉校验（CommentsBindingSchema） | `sdk/src/models/site.ts`                                          |
-| schema 编译产物              | `runtime/core-schema/models.js`                                   |
-| Go Caddy 路由生成            | `vault/internal/caddy/config_builder.go`                          |
-| 上游地址解析                 | `vault/internal/caddy/bootstrap.go`                               |
-| 通用 proxy strip 能力        | `vault/internal/caddy/translator.go`                              |
-| 评论前端渲染 | `themes/vanblog/src/lib/layoutProps.ts`、`themes/vanblog/src/vendor/CommentArtalk.tsx`                    |
-| admin 站点配置面板           | `app/src/pages/admin/site.astro`                                  |
-| 部署操作手册                 | `docs/guide/comments-artalk.md`                                     |
-| 存量 provider 迁移           | `vault/pb_migrations/1783500000_shrink_comments_provider_enum.go` |

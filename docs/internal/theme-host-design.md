@@ -32,7 +32,7 @@ theme host 是单个 Node 进程：
 
 1. 启动时读 `/etc/vanblog/default-theme`，之后每 5 秒轮询一次 PB 的 `site.activeTheme`（`VANBLOG_THEME_POLL_MS`）。
 2. 请求进来时查 registry，主题没加载就 `import()` 它的 `dist/server/entry.mjs`。
-3. `/themes/<name>/` 开头的 URL 先剥掉前缀再交给 handler（§14.6）。
+3. `/themes/<name>/` 开头的 URL 先剥掉前缀再交给 handler（§14.2）。
 4. registry 最多留 3 个已加载主题，超了淘汰没有在途请求、加载最早的那个（§8.3）。
 
 完整路由顺序见 [`reference/architecture.md`](../reference/architecture.md)。
@@ -213,85 +213,24 @@ const MAX_LOADED_THEMES = 3;
 
 ## 13. Astro experimental.cache 与 Theme Host 的交互
 
-原先这里是 13.1–13.7 七小节推演：多个 theme handler 是否经同一个 `astro:config` 模块共享 cache，以及为此设计的「方案 F」（cache tag 自带 theme name）。§15 用源码和实测推翻了「共享」这个前提，方案 F 不需要，七小节随之删除（2026-12-09）。结论看 §15.6。
+原先这里是 13.1–13.7 七小节推演：多个 theme handler 是否经同一个 `astro:config` 模块共享 cache，以及为此设计的「方案 F」（cache tag 自带 theme name）。§15 用源码和实测推翻了「共享」这个前提，方案 F 不需要，七小节随之删除（2026-12-09）。结论看 §15。
 
 ---
 
-## 14. Spike 报告：Pack 路由 + theme `base` 冲突（已验证）
+## 14. Spike 报告：Pack 路由 + theme `base` 冲突（已验证，2026-10-04）
 
-> **结论**：**没有冲突**。`base` 不影响路由 pattern，Pack 路由 `/p/<name>` 保持不变。这个 P1 风险点**已解除**。
+> **结论**：**没有冲突**。`base` 不影响路由 pattern，Pack 路由 `/p/<name>` 保持不变。
 
-### 14.1 验证方法
+做法：给 `themes/vanblog/astro.config.mjs` 临时加 `base: '/themes/vanblog/'`，`pnpm build` 后对比 manifest 里的路由 pattern，再对照 Astro 源码（`astro/dist/core/app/base.js` 的 `removeBase`、`pipeline.js` 的 `createAssetLink`），最后恢复配置。
 
-1. 备份 `themes/vanblog/astro.config.mjs`
-2. 在 `defineConfig({})` 里加 `base: '/themes/vanblog/'`
-3. `pnpm build`，对比 manifest 里的路由 pattern
-4. 查 Astro 源码确认机制
-5. 恢复原配置
+| 关心的点 | 答案 |
+| --- | --- |
+| `base` 会改路由 pattern 吗？ | 不会。pattern 在 `injectRoute` 时固定，manifest 里只多一个 `base` 字段 |
+| `base` 会改资源 URL 吗？ | 会。HTML 里的 `<script src>`、`<link href>` 自动带 `/themes/<name>/_astro/` 前缀 |
+| 不带前缀的 `/p/bookmarks` 还能用吗？ | 能。`removeBase` 对不以 base 开头的 pathname 什么都不做 |
+| Caddy 需要特殊配置吗？ | 需要。`/themes/<name>/*` 路由到 theme host，前缀由 host 剥（§14.2） |
 
-### 14.2 实测结果
-
-加 `base: '/themes/vanblog/'` 前后对比 manifest（`themes/vanblog/dist/server/chunks/server_*.mjs` 里的 `_manifest`）：
-
-| 路由        | 加 base 前 pattern    | 加 base 后 pattern    | 变化        |
-| ----------- | --------------------- | --------------------- | ----------- |
-| 首页        | `/`                   | `/`                   | ✅ 不变     |
-| 文章页      | `/posts/[id]`         | `/posts/[id]`         | ✅ 不变     |
-| **Pack 页** | `/p/bookmarks`        | `/p/bookmarks`        | ✅ **不变** |
-| Pack 页     | `/p/live2d-companion` | `/p/live2d-companion` | ✅ 不变     |
-| Pack 页     | `/p/moments`          | `/p/moments`          | ✅ 不变     |
-| Admin       | `/admin/audits`       | `/admin/audits`       | ✅ 不变     |
-
-manifest 里多了一个字段：`base: "/themes/vanblog/"`——这是 Astro 运行时用来**剥前缀**和**生成资源 URL** 的依据。
-
-### 14.3 机制解释（Astro 源码实证）
-
-**路由匹配层**（`node_modules/.../astro/dist/core/app/base.js:107-113`）：
-
-```js
-removeBase(pathname) {
-  pathname = collapseDuplicateLeadingSlashes(pathname);
-  if (pathname.startsWith(this.manifest.base)) {
-    return pathname.slice(this.baseWithoutTrailingSlash.length + 1);
-  }
-  return pathname;
-}
-```
-
-- 请求 `/themes/vanblog/posts/123` → removeBase → `/posts/123` → match `/posts/[id]` ✅
-- 请求 `/themes/vanblog/p/bookmarks` → removeBase → `/p/bookmarks` → match Pack 路由 ✅
-- 请求 `/posts/123`（无前缀）→ removeBase 不剥（因为 `pathname.startsWith(base)` false）→ 仍然 match `/posts/[id]` ✅（向后兼容）
-
-**资源 URL 生成层**（`node_modules/.../astro/dist/core/app/pipeline.js:24`）：
-
-```js
-const resolve = async (specifier) => {
-  const bundlePath = manifest.entryModules[specifier];
-  return createAssetLink(bundlePath, manifest.base, manifest.assetsPrefix);
-};
-```
-
-`createAssetLink` 会自动拼上 `base`：
-
-- bundlePath = `_astro/foo.ABC.js`
-- base = `/themes/vanblog/`
-- 结果 = `/themes/vanblog/_astro/foo.ABC.js` ✅
-
-**headElements**（pipeline.js:46-67）也用 `base` + `assetsPrefix` 生成 `<link>` / `<script>` 标签的 href。
-
-### 14.4 结论
-
-| 关心的点                                                          | 答案                                                                                                                                |
-| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `base` 会改路由 pattern 吗？                                      | ❌ 不会。pattern 在 `injectRoute` 时固定。                                                                                          |
-| `base` 会改资源 URL 吗？                                          | ✅ 会。HTML 里的 `<script src>`、`<link href>` 都自动带 `/themes/<name>/_astro/` 前缀。                                             |
-| Pack URL `/p/bookmarks` 会变成 `/themes/vanblog/p/bookmarks` 吗？ | ❌ 不会。**Pattern 不变**，但请求时 Astro 会从 URL 里剥掉 base 前缀后再 match。                                                     |
-| 老 bookmark `/p/bookmarks`（无前缀）还能用吗？                    | ✅ 能。removeBase 对无前缀的 pathname 是 no-op。                                                                                    |
-| Caddy 需要特殊配置吗？                                            | 🟡 需要。Caddy 必须把 `/themes/<name>/*` 路由到 theme host，且 theme host 要把 base 前缀保留传给 Astro handler（不能 rewrite 掉）。 |
-
-### 14.5 修正 §3.4 的资源 URL 表
-
-之前文档说「Public 资源 `/favicon.ico` → `/themes/magazine/favicon.ico`」——这个**不完全对**。实测：
+### 14.1 资源 URL
 
 | 资源类型                            | URL 形式                                   | 说明                                         |
 | ----------------------------------- | ------------------------------------------ | -------------------------------------------- |
@@ -302,7 +241,7 @@ const resolve = async (specifier) => {
 | API                                 | `/api/posts`                               | **永远不带前缀**（admin/api 禁区）           |
 | Pack 页面 URL                       | `/p/bookmarks`                             | 不带前缀（路由 pattern 决定）                |
 
-### 14.6 theme host 的 URL 处理契约（2026-10-04 修订）
+### 14.2 theme host 的 URL 处理契约（2026-10-04 修订）
 
 历史契约（base=/themes/<name>/ 时代）是「host 不重写 URL，Astro removeBase 自己
 剥前缀」。base 改为 '/' 后 Astro 无 base 可剥，前缀空间的归一移入 host——
@@ -327,132 +266,30 @@ if (pathname.startsWith('/themes/')) {
 资产隔离（assetsPrefix）与 dev 多主题挂载保留。回归测试：
 `app/test/lifecycle.test.mjs`「strips the /themes/<name>/ mount prefix」。
 
-### 14.7 对方案 7/8 的影响
-
-这个 spike **同时解除了方案 7 和方案 8 的 P1 风险**：
-
-| 方案                        | 之前担忧                | 实测结论              |
-| --------------------------- | ----------------------- | --------------------- |
-| 方案 7（单进程 theme host） | Pack 路由会被 base 破坏 | ✅ 不会，pattern 不变 |
-| 方案 8（多进程 supervisor） | 同上                    | ✅ 同上               |
-
-**两个方案在「Pack + base」这点上没有差异**，都可以放心推进。
-
 ---
 
-## 15. Spike 报告：单进程多 handler 的 cache 共享性（已验证）
+## 15. Spike 报告：单进程多 handler 的 cache 共享性（已验证，2026-10-04）
 
-> **结论**：**天然隔离**。单进程同时 import 两个 theme 的 `entry.mjs` 时，两个 theme handler 拥有**完全独立的 LRUMap**——无需方案 F、无需任何手动 invalidate。
+> **结论**：**天然隔离**。单进程同时 import 两个 theme 的 `entry.mjs`，两个 handler 各有自己的 `LRUMap`，不需要任何手动 invalidate。
 
-### 15.1 之前的疑问
+依据来自 build 产物和一个最小复现：
 
-§13.6 推测：「`astro/config` 是同一个 module URL → Node ESM cache 返回同一 instance → 共享 LRUMap」。**这个推测是错的**。
+- Astro 在 build 时把 `memoryCache()` 编译进一个独立的虚拟模块 `_virtual_astro_cache-provider_<hash>.mjs`，产物里没有对 `astro/config` 的 import，`LRUMap` 是这个模块的闭包私有变量。
+- manifest 里 `cacheProvider` 是箭头函数，每次 `pipeline.getCacheProvider()` 都执行一次 `import()`。每个 theme 有独立的 `app` 和 `pipeline`，各自 import 自己那份带 hash 的模块。
+- Node ESM loader 按 module URL 区分实例：两个 URL 不同、内容完全相同的模块，同时 import 得到互不相干的两份（在两个临时目录放同名文件验证过）。
 
-### 15.2 源码实证：build 产物里**根本没有 `astro/config`**
+所以 theme host 切主题只改 `activeThemeName`，不调 invalidate，不往 cache tag 里塞 theme name（原 §13.5 的「方案 F」不需要）。
 
-```bash
-$ grep -rn "from ['\"]astro/config['\"]" themes/vanblog/dist/server/
-# (空输出)
-```
+两份 spike 之后，当初对单进程方案的四个担忧，两个彻底解除，两个仍在但可控：
 
-**Astro 在 build 时已经把 `memoryCache()` inline 编译掉了**，替换成一个独立的虚拟 module：
+| 问题 | 实测后 |
+| --- | --- |
+| cache 隔离 | 天然隔离，不需要代码 |
+| Pack + `base` 冲突 | 不存在（§14） |
+| ESM module 无法 unload | 仍在。每个 theme 约 30MB，LRU 淘汰掉引用后 GC 能回收闭包外的对象 |
+| 单进程崩溃半径 | 仍在，见 §10.2 第 5 条 |
 
-```
-themes/vanblog/dist/server/chunks/_virtual_astro_cache-provider_Nr7WGImU.mjs
-                                                                       ^^^^^^^^^^
-                                                                       build hash
-```
-
-每个 theme build 出来的 `_virtual_astro_cache-provider_<hash>.mjs`：
-
-- 文件名带 build hash → **不同 theme 的 URL 不同**
-- 内部 `const cache = new LRUMap(max)` 是**闭包私有**
-- 通过 `mod.default` 导出一个 factory
-
-### 15.3 manifest 里的 cacheProvider 是**箭头函数**
-
-```js
-// themes/vanblog/dist/server/chunks/server_8bSZCGiz.mjs (manifest)
-cacheProvider: () => import("./_virtual_astro_cache-provider_Nr7WGImU.mjs");
-```
-
-**每次调用 `pipeline.getCacheProvider()` 都执行这个 `import()`**，Node ESM loader 按 module URL 查 cache。
-
-### 15.4 调用链验证（每 theme 一条独立路径）
-
-读 `server_8bSZCGiz.mjs`：
-
-```
-Theme A handler
-  └─ appA.pipeline.cacheProvider = () => import('themes/A/dist/.../cache-provider_<hashA>.mjs')
-       └─ pipeline.getCacheProvider() (line 3157)
-            └─ resolvedCacheProvider = factory(options)   // per-pipeline 私有
-                 └─ { onRequest, invalidate } 闭包了 LRUMap #A
-
-Theme B handler
-  └─ appB.pipeline.cacheProvider = () => import('themes/B/dist/.../cache-provider_<hashB>.mjs')
-       └─ pipeline.getCacheProvider()
-            └─ resolvedCacheProvider = factory(options)   // 不同 pipeline
-                 └─ { onRequest, invalidate } 闭包了 LRUMap #B  (与 #A 无任何关联)
-```
-
-关键点：
-
-- 每个 theme 有独立的 `app` 实例（manifest 不同）
-- 每个 `app` 有独立的 `pipeline`（构造时 `cacheProvider = manifest.cacheProvider`）
-- 每个 `pipeline.getCacheProvider()` 调用**自己的**箭头函数，import**自己的**虚拟 module
-- 两个虚拟 module URL 不同（hash 或路径不同）→ ESM loader 给独立 instance → 独立 LRUMap 闭包
-
-### 15.5 实证 spike：Node ESM 行为
-
-写最小测试 `/tmp/spike-cache-isolation.mjs`：在两个不同临时目录创建**内容完全相同**的 module（模拟「不同 theme dist 里的相同 cache-provider 代码」），同时 import：
-
-```
-URL A: file:///.../spike-cache-a-xAfEb3/cache-provider.mjs
-URL B: file:///.../spike-cache-b-eTTzKP/cache-provider.mjs
-URLs equal? false
-
-cacheA === cacheB? false
-cacheA.set('foo', 'FROM_A')
-cacheA.get('foo') = FROM_A
-cacheB.get('foo') = undefined  (独立 ✅)
-
-cacheA.size = 1
-cacheB.size = 0
-
-factoryA === factoryB? false  (不同 module instance)
-
-切到 cacheB 后请求 foo，cacheB 应该 MISS（返回 undefined）
-cacheB.get('foo') = undefined  ✅ 天然隔离
-```
-
-**Node ESM loader 对「不同 URL 但内容相同」的 module 给完全独立的 instance**——闭包变量互不干扰。
-
-### 15.6 结论：方案 F 是多余的
-
-§13.5 设计的「theme name as tag」方案 **完全不需要**。theme host 切换 theme 时：
-
-```ts
-async function switchTheme(newName: string) {
-  activeThemeName = newName; // 就这一行
-  // 新 theme handler 有自己的 LRUMap，老的 LRUMap 随旧 handler evict 自然 GC
-}
-```
-
-**theme host 不需要调任何 invalidate API，不需要改 theme.json schema 加 recommendedPalette 之外的 tag，不需要改 theme build 流程注入 tag。**
-
-### 15.7 更新方案 7/8 评判
-
-| 问题                   | 之前的判断                 | 实测后                                                                |
-| ---------------------- | -------------------------- | --------------------------------------------------------------------- |
-| cache 隔离             | 🟡 方案 F 可解（可能需要） | ✅ **天然隔离**（无需任何代码）                                       |
-| ESM module 无法 unload | 🟡 切换 N 次累积           | 🟡 仍存在，但每 theme ~30MB，LRU evict 引用即可让 GC 回收闭包外的对象 |
-| 单进程崩溃半径         | 🔴 高                      | 🔴 仍存在，是方案 7 唯一比方案 8 差的地方                             |
-| Pack + base 冲突       | 🔴 高                      | ✅ 不存在（§14 已证）                                                 |
-
-**天平倾斜**：方案 7（单进程 theme host）的 4 个主要担忧里，**3 个已解除**。剩下「单进程崩溃半径」是唯一明显劣势——但可以通过 `process.on('unhandledRejection')` + 健康探活 + 自动重启缓解（生产级 Node 服务标准操作）。
-
-**新判断**：方案 7 vs 方案 8 的选择倾向**回到均势**，甚至方案 7 略胜（代码量更少、内存更省、切换更快）。
+单进程方案代码更少、内存更省、切换更快，最终采用的就是它。
 
 ---
 

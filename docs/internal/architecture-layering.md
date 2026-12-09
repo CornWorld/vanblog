@@ -51,26 +51,6 @@ JSVM **不适合**的场景:
 
 ---
 
-## 2. 原项目代码统计(事实)
-
-> 来源:`packages/server/src/provider/` 的 `wc -l` 统计
-
-**Provider 层:5012 行,27 个模块**
-
-**按复杂度分档**:
-
-| 档位   | 模块                                                                                                                                            | 总行数 | 特征                                  |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------- |
-| **重** | article(980), static(560), auth(238), meta(268), pipeline(265), setting(258), draft(236), isr(208), website(143), waline(155)                   | ~3300  | 复杂查询 / 事务 / 外部进程 / 数据处理 |
-| **中** | log(206), user(145), rss(132), category(129), viewer(126), visit(115), analysis(110), caddy(136), sitemap(98), token(88), access(54), init(171) | ~1450  | CRUD + 业务规则                       |
-| **轻** | tag(94), markdown(47), customPage(31), cache(12), swagger(7)                                                                                    | ~190   | 纯包装                                |
-
-**Controller 层:131 个端点,26 个 controller**
-
-大部分是 thin CRUD wrapper,映射到 pb 的自动 API 后只剩**自定义端点**(约 30 个)。
-
----
-
 ## 3. 三层架构
 
 ```
@@ -471,39 +451,10 @@ jsvm 池溢出不归还(pool.go 一次性 Runtime)**不上游报**:维护者已�
 
 ### 5.3 pb_hooks 类型声明 (pb_hooks/lib/vanblog.d.ts)
 
-这是 TypeScript 声明文件，供 IDE 补全（不是运行时代码）。pb 的 jsvm 插件自动生成
-`pb_hooks/types.d.ts`（声明所有 pb 原生 API）。`vanblog.d.ts` 补充 vanblog 特有的
-collection 字段类型：
+`vault/pb_hooks/lib/vanblog.d.ts` 是给 IDE 补全用的类型声明，不是运行时代码。它补充 vanblog 特有的 collection 字段类型（`VanblogPost`、`VanblogSite` 等）和几个常用全局，内容以文件为准。
 
-```typescript
-/// <reference path="../types.d.ts" />
+文件头的 `/// <reference path="../types.d.ts" />` 指向 PocketBase 生成的完整 API 声明。那个文件在 0.39.x 位于 hooks 目录，v0.40.x 起生成到数据目录（`<pb_data>/types.d.ts`），`vault/pb_hooks/` 下没有，所以这条引用在本地解析不到。
 
-// vanblog posts collection 字段类型
-interface VanblogPost {
-  id: string;
-  title: string;
-  content: string;
-  status: "draft" | "published" | "hidden";
-  pathname: string;
-  tags: string[];
-  category: string;
-  author: string;
-  private: boolean;
-  deleted: boolean;
-  viewCount: number;
-  // ...
-}
-
-// site 表字段类型
-interface VanblogSite {
-  siteName: string;
-  siteDesc: string;
-  baseUrl: string;
-  theme: "default" | "minimal" | "magazine" | "custom";
-  routing: VanblogRouteRule[];
-  // ...
-}
-```
 
 > 扩展系统从 Plugin 到 Pack 的演进分析见 `vault/internal/pack/`(原独立文档已在 2026-08 文档合并中移除)。
 
@@ -570,37 +521,3 @@ func (imp *Importer) ImportZip(zipData []byte) (*Result, error) {
 > 仅注册 `POST /api/vanblog/migrate/import` 一个导入端点(无 `migrate/status`),
 > 导入进度由调用方自行跟踪;admin UI 也可通过 backups(`admin.handleCreateBackup`)
 > 做整站快照级备份恢复。
-
----
-
-## 8. 实现状态
-
-### Go 业务层 (已完成)
-
-| 模块            | 状态    | 说明                                          |
-| --------------- | ------- | --------------------------------------------- |
-| `pb_migrations` | ✅ 完成 | 创建 collections + 软删除索引 + 访问规则      |
-| `article`       | ✅ 完成 | 查询/发布/搜索/时间线/回收站 + Astro 缓存刷新 |
-| `media`         | ✅ 完成 | 本地/S3 存储驱动 + MD5 查重                   |
-| `migration`     | ✅ 完成 | JSON 导入 + 分批事务 + 路由注册               |
-| `caddy`         | ✅ 完成 | admin API 客户端 + SSRF 校验 + TLS 状态       |
-| `revisions`     | ✅ 完成 | 快照 + diff + 恢复                            |
-| `visits`        | ✅ 完成 | 原子计数 + 每日聚合(`app.Cron()` 夜间任务)    |
-| `feed`          | ✅ 完成 | RSS/Atom/Sitemap 生成 + 路由                  |
-| `site`          | ✅ 完成 | 站点配置读取                                  |
-| `devseed`       | ✅ 完成 | 开发环境种子数据                              |
-| `audit`         | ✅ 完成 | 通配 Request 审计钩子(2026-09-17 从 JSVM 迁入,覆盖 Pack 表) |
-
-### JSVM 钩子 (已完成)
-
-| 文件                            | 状态    | 说明                             |
-| ------------------------------- | ------- | -------------------------------- |
-| `pb_hooks/lib/vanblog.d.ts`     | ✅ 完成 | pb + vanblog 类型声明 (IDE 补全) |
-| `pb_hooks/examples.pb.js`       | ✅ 完成 | 7 个学习示例 + hook 契约(块注释) |
-
-### TypeScript SDK (已完成)
-
-| 包           | 状态    | 说明                                           |
-| ------------ | ------- | ---------------------------------------------- |
-| `sdk/`       | ✅ 完成 | 共享类型定义 (Post/Tag/Category/SiteConfig 等) |
-| `sdk/client` | ✅ 完成 | PocketBase 客户端封装 (Astro SSR 使用)         |
