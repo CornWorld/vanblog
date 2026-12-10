@@ -244,6 +244,9 @@ MGET=$(curl -s -o "$ART_DL" -w '%{http_code} %{content_type}' "$BASE/api/files/$
 MEDIA_ID=$(echo "$MEDIA" | jq -r '.id')
 check "echo \"\$MGET\" | grep -q '^200 image/png\$'" "M2 图片公开访问 → 200 image/png"
 check "cmp -s \"$ART_PNG\" \"$ART_DL\"" "M2 字节级往返一致"
+MHEAD=$(curl -s -D - -o /dev/null "$BASE/api/files/$MCID/$MFID/$MFILE")
+check "echo \"\$MHEAD\" | grep -qi \"^Content-Security-Policy: default-src 'none'; sandbox\"" "M3 文件响应带 CSP sandbox(直开不执行脚本)"
+check "echo \"\$MHEAD\" | grep -qi '^X-Content-Type-Options: nosniff'" "M3 文件响应带 nosniff"
 # E1 编辑保存管线:PATCH 带 markdown 边界(代码块 + 内联脚本)
 CODE_MD='普通正文
 

@@ -163,6 +163,7 @@ const (
 
 	// Stable @id values for system-managed routes. Users can override via
 	// site.routing using the same IDs (Caddy @id semantics).
+	systemFilesRouteID  = "vanblog-system-files"
 	systemAPIRouteID    = "vanblog-system-api"
 	systemAdminRouteID  = "vanblog-system-pb-admin"
 	systemArtalkRouteID = "vanblog-system-artalk"
@@ -396,6 +397,7 @@ func buildFullRouteTable(opts BuildOpts, userRules []UserRule) ([]caddyadmin.Rou
 	}
 	routes := make([]caddyadmin.Route, 0, 3+len(rules)+1)
 	routes = append(routes,
+		pbFilesRoute(systemFilesRouteID),
 		pbAPIRoute(systemAPIRouteID),
 		caddyadmin.Route{
 			ID:    systemAdminRouteID,
@@ -442,6 +444,34 @@ func buildFullRouteTable(opts BuildOpts, userRules []UserRule) ([]caddyadmin.Rou
 	return routes, nil
 }
 
+// pbFilesRoute reverse-proxies PocketBase file serving (/api/files/*) with
+// script execution switched off for direct visits: an SVG uploaded by a
+// lower-privilege author (media write allows article:* holders) carries
+// <script> that would run in this origin when the file URL is opened
+// top-level. CSP sandbox + nosniff neutralize that while <img> embedding
+// (the normal use) stays unaffected. Must precede pbAPIRoute, whose
+// /api/* match would otherwise swallow the path.
+func pbFilesRoute(id string) caddyadmin.Route {
+	return caddyadmin.Route{
+		ID:    id,
+		Match: []caddyadmin.MatchRule{{Path: []string{"/api/files/*"}}},
+		Handle: []caddyadmin.Handler{
+			{
+				Handler: "headers",
+				Headers: &caddyadmin.HeaderPolicy{
+					Response: &caddyadmin.HeaderOps{
+						Set: map[string][]string{
+							"Content-Security-Policy": {"default-src 'none'; sandbox"},
+							"X-Content-Type-Options":  {"nosniff"},
+						},
+					},
+				},
+			},
+			{Handler: "reverse_proxy", Upstreams: []caddyadmin.Upstream{{Dial: pbAPIHost}}},
+		},
+	}
+}
+
 // pbAPIRoute builds the route that reverse-proxies the PocketBase API (plus
 // the root feed aliases). pb sends its JSON without a Cache-Control header, so
 // a CDN in front running a "cache everything" rule would be free to store
@@ -479,6 +509,7 @@ func pbAPIRoute(id string) caddyadmin.Route {
 // load in recovery mode), and everything else to Astro.
 func buildManagementServerRoutes(opts BuildOpts) *caddyadmin.Server {
 	routes := []caddyadmin.Route{
+		pbFilesRoute(""),
 		pbAPIRoute(""),
 		{
 			Match: []caddyadmin.MatchRule{{Path: []string{"/_/*"}}},

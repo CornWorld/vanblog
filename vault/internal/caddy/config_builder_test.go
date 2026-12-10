@@ -177,18 +177,21 @@ func TestBuildBootstrapConfigServers(t *testing.T) {
 	// srv_mgmt (:8080) proxies /api/* and /_/* to pb, pack-static to pb,
 	// fallback to Astro.
 	mgmt := servers["srv_mgmt"].Routes
-	if len(mgmt) != 4 {
-		t.Fatalf("srv_mgmt should have 4 routes, got %d", len(mgmt))
+	if len(mgmt) != 5 {
+		t.Fatalf("srv_mgmt should have 5 routes, got %d", len(mgmt))
 	}
-	// srv_mgmt[0] = [headers(JSON → no-store), reverse_proxy → pb]
+	// srv_mgmt[0] = files (headers CSP/nosniff → pb), [1] = [headers(JSON → no-store), reverse_proxy → pb]
 	if mgmt[0].Handle[1].Upstreams[0].Dial != "127.0.0.1:8090" {
 		t.Errorf("srv_mgmt[0] should dial pb, got %s", mgmt[0].Handle[1].Upstreams[0].Dial)
 	}
-	if mgmt[2].Handle[0].Upstreams[0].Dial != "127.0.0.1:8090" {
-		t.Errorf("srv_mgmt[2] (pack-static) should dial pb, got %s", mgmt[2].Handle[0].Upstreams[0].Dial)
+	if mgmt[1].Handle[1].Upstreams[0].Dial != "127.0.0.1:8090" {
+		t.Errorf("srv_mgmt[1] should dial pb, got %s", mgmt[1].Handle[1].Upstreams[0].Dial)
 	}
-	if mgmt[3].Handle[0].Upstreams[0].Dial != "127.0.0.1:4321" {
-		t.Errorf("srv_mgmt fallback should dial Astro, got %s", mgmt[3].Handle[0].Upstreams[0].Dial)
+	if mgmt[3].Handle[0].Upstreams[0].Dial != "127.0.0.1:8090" {
+		t.Errorf("srv_mgmt[3] (pack-static) should dial pb, got %s", mgmt[3].Handle[0].Upstreams[0].Dial)
+	}
+	if mgmt[4].Handle[0].Upstreams[0].Dial != "127.0.0.1:4321" {
+		t.Errorf("srv_mgmt fallback should dial Astro, got %s", mgmt[4].Handle[0].Upstreams[0].Dial)
 	}
 }
 
@@ -222,45 +225,54 @@ func TestBuildFullConfig(t *testing.T) {
 	}
 
 	// Expected order:
-	//   [0] vanblog-system-api                  /api/*               → pb (8090)
-	//   [1] vanblog-system-pb-admin             /_/*                 → pb (8090)
-	//   [2] vanblog-static-admin-astro          /_astro/*            → file_server (admin client)
-	//   [3] vanblog-static-admin-emoji          /emoji-data.json     → file_server (admin client)
-	//   [4] vanblog-static-admin-robots         /robots.txt          → file_server (admin client)
-	//   [5] vanblog-static-theme-base-astro     /themes/base/_astro/*→ file_server
-	//   [6] vanblog-theme-base-ssr             /themes/base/*       → reverse_proxy (astro)
-	//   [7] vanblog-system-pack-static          /pack-static/*       → pb (live pack assets)
-	//   [8] test-proxy                          /my/*                → user upstream (3000)
-	//   [9] vanblog-system-fallback             (catch-all)          → Astro (4321)
-	if len(srvHTTPS) != 10 {
-		t.Fatalf("expected 10 routes on srv_https, got %d", len(srvHTTPS))
+	//   [0] vanblog-system-files              /api/files/*         → pb (CSP sandbox)
+	//   [1] vanblog-system-api                  /api/*               → pb (8090)
+	//   [2] vanblog-system-pb-admin             /_/*                 → pb (8090)
+	//   [3] vanblog-static-admin-astro          /_astro/*            → file_server (admin client)
+	//   [4] vanblog-static-admin-emoji          /emoji-data.json     → file_server (admin client)
+	//   [5] vanblog-static-admin-robots         /robots.txt          → file_server (admin client)
+	//   [6] vanblog-static-theme-base-astro     /themes/base/_astro/*→ file_server
+	//   [7] vanblog-theme-base-ssr             /themes/base/*       → reverse_proxy (astro)
+	//   [8] vanblog-system-pack-static          /pack-static/*       → pb (live pack assets)
+	//   [9] test-proxy                          /my/*                → user upstream (3000)
+	//   [10] vanblog-system-fallback             (catch-all)          → Astro (4321)
+	if len(srvHTTPS) != 11 {
+		t.Fatalf("expected 11 routes on srv_https, got %d", len(srvHTTPS))
+	}
+
+	// 0. Files: [headers(CSP sandbox + nosniff), reverse_proxy → pb].
+	if srvHTTPS[0].ID != systemFilesRouteID || srvHTTPS[0].Handle[1].Upstreams[0].Dial != "127.0.0.1:8090" {
+		t.Errorf("[0] system files mismatch: %+v", srvHTTPS[0])
+	}
+	if matchPaths(srvHTTPS[0])[0] != "/api/files/*" {
+		t.Errorf("[0] path mismatch: %v", matchPaths(srvHTTPS[0]))
 	}
 
 	// 1. System API: [headers(JSON → no-store), reverse_proxy → pb].
-	if srvHTTPS[0].ID != systemAPIRouteID || srvHTTPS[0].Handle[1].Upstreams[0].Dial != "127.0.0.1:8090" {
-		t.Errorf("[0] system api mismatch: %+v", srvHTTPS[0])
+	if srvHTTPS[1].ID != systemAPIRouteID || srvHTTPS[1].Handle[1].Upstreams[0].Dial != "127.0.0.1:8090" {
+		t.Errorf("[1] system api mismatch: %+v", srvHTTPS[1])
 	}
-	if matchPaths(srvHTTPS[0])[0] != "/api/*" {
-		t.Errorf("[0] path mismatch: %v", matchPaths(srvHTTPS[0]))
+	if matchPaths(srvHTTPS[1])[0] != "/api/*" {
+		t.Errorf("[1] path mismatch: %v", matchPaths(srvHTTPS[1]))
 	}
 	// 根 feed/sitemap 别名与 /api/* 同路由反代 pb(vendor RssButton/AuthorCard
 	// 的 /feed.xml 契约;pb 侧 internal/feed 注册同名路由)。
-	got := matchPaths(srvHTTPS[0])
+	got := matchPaths(srvHTTPS[1])
 	for _, want := range feedRootPaths {
 		if !slices.Contains(got, want) {
-			t.Errorf("[0] missing feed alias %q in %v", want, got)
+			t.Errorf("[1] missing feed alias %q in %v", want, got)
 		}
 	}
 
 	// 2. System pb admin.
-	if srvHTTPS[1].ID != systemAdminRouteID || srvHTTPS[1].Handle[0].Upstreams[0].Dial != "127.0.0.1:8090" {
-		t.Errorf("[1] system pb-admin mismatch: %+v", srvHTTPS[1])
+	if srvHTTPS[2].ID != systemAdminRouteID || srvHTTPS[2].Handle[0].Upstreams[0].Dial != "127.0.0.1:8090" {
+		t.Errorf("[2] system pb-admin mismatch: %+v", srvHTTPS[2])
 	}
-	if matchPaths(srvHTTPS[1])[0] != "/_/*" {
-		t.Errorf("[1] path mismatch: %v", matchPaths(srvHTTPS[1]))
+	if matchPaths(srvHTTPS[2])[0] != "/_/*" {
+		t.Errorf("[2] path mismatch: %v", matchPaths(srvHTTPS[2]))
 	}
 
-	// 3-7. System static file_server routes (admin first, then theme, with the
+	// 4-8. System static file_server routes (admin first, then theme, with the
 	// content-hashed _astro route before the broad stable-file route).
 	for i, tc := range []struct{ id, path string }{
 		{"vanblog-static-admin-astro", "/_astro/*"},
@@ -269,7 +281,7 @@ func TestBuildFullConfig(t *testing.T) {
 		{"vanblog-static-theme-base-astro", "/themes/base/_astro/*"},
 		{"vanblog-theme-base-ssr", "/themes/base/*"},
 	} {
-		idx := 2 + i
+		idx := 3 + i
 		if srvHTTPS[idx].ID != tc.id {
 			t.Errorf("[%d] expected %q, got %q", idx, tc.id, srvHTTPS[idx].ID)
 		}
@@ -278,40 +290,40 @@ func TestBuildFullConfig(t *testing.T) {
 		}
 	}
 
-	// 6. Theme SSR proxy — the broad theme route must reach astro, not the
+	// 7. Theme SSR proxy — the broad theme route must reach astro, not the
 	// file_server (file_server 404'd SSR pages and theme API endpoints).
-	if srvHTTPS[6].Handle[0].Handler != "reverse_proxy" || srvHTTPS[6].Handle[0].Upstreams[0].Dial != "127.0.0.1:4321" {
-		t.Errorf("[6] theme ssr proxy mismatch: %+v", srvHTTPS[6])
+	if srvHTTPS[7].Handle[0].Handler != "reverse_proxy" || srvHTTPS[7].Handle[0].Upstreams[0].Dial != "127.0.0.1:4321" {
+		t.Errorf("[7] theme ssr proxy mismatch: %+v", srvHTTPS[7])
 	}
 
-	// 7. Pack static assets → pb (live pack dirs, ETag revalidation).
-	if srvHTTPS[7].ID != "vanblog-system-pack-static" || matchPaths(srvHTTPS[7])[0] != "/pack-static/*" {
-		t.Errorf("[7] pack static mismatch: %+v", srvHTTPS[7])
+	// 8. Pack static assets → pb (live pack dirs, ETag revalidation).
+	if srvHTTPS[8].ID != "vanblog-system-pack-static" || matchPaths(srvHTTPS[8])[0] != "/pack-static/*" {
+		t.Errorf("[8] pack static mismatch: %+v", srvHTTPS[8])
 	}
-	if srvHTTPS[7].Handle[0].Upstreams[0].Dial != "127.0.0.1:8090" {
-		t.Errorf("[7] pack static dial mismatch: %s", srvHTTPS[7].Handle[0].Upstreams[0].Dial)
-	}
-
-	// 8. User rule.
-	if srvHTTPS[8].ID != "test-proxy" {
-		t.Errorf("[8] expected user rule test-proxy, got %q", srvHTTPS[8].ID)
-	}
-	if matchPaths(srvHTTPS[8])[0] != "/my/*" {
-		t.Errorf("[8] path mismatch: %v", matchPaths(srvHTTPS[8]))
-	}
-	if srvHTTPS[8].Handle[0].Upstreams[0].Dial != "127.0.0.1:3000" {
-		t.Errorf("[8] user dial mismatch: %s", srvHTTPS[8].Handle[0].Upstreams[0].Dial)
+	if srvHTTPS[8].Handle[0].Upstreams[0].Dial != "127.0.0.1:8090" {
+		t.Errorf("[8] pack static dial mismatch: %s", srvHTTPS[8].Handle[0].Upstreams[0].Dial)
 	}
 
-	// 9. Fallback (no match → catch-all).
-	if srvHTTPS[9].ID != systemFallbackID {
-		t.Errorf("[9] expected fallback id %q, got %q", systemFallbackID, srvHTTPS[9].ID)
+	// 9. User rule.
+	if srvHTTPS[9].ID != "test-proxy" {
+		t.Errorf("[9] expected user rule test-proxy, got %q", srvHTTPS[9].ID)
 	}
-	if len(srvHTTPS[9].Match) != 0 {
-		t.Errorf("[9] fallback should have no match (catch-all), got %+v", srvHTTPS[9].Match)
+	if matchPaths(srvHTTPS[9])[0] != "/my/*" {
+		t.Errorf("[9] path mismatch: %v", matchPaths(srvHTTPS[9]))
 	}
-	if srvHTTPS[9].Handle[0].Upstreams[0].Dial != "127.0.0.1:4321" {
-		t.Errorf("[9] fallback dial mismatch: %s", srvHTTPS[9].Handle[0].Upstreams[0].Dial)
+	if srvHTTPS[9].Handle[0].Upstreams[0].Dial != "127.0.0.1:3000" {
+		t.Errorf("[9] user dial mismatch: %s", srvHTTPS[9].Handle[0].Upstreams[0].Dial)
+	}
+
+	// 10. Fallback (no match → catch-all).
+	if srvHTTPS[10].ID != systemFallbackID {
+		t.Errorf("[10] expected fallback id %q, got %q", systemFallbackID, srvHTTPS[10].ID)
+	}
+	if len(srvHTTPS[10].Match) != 0 {
+		t.Errorf("[10] fallback should have no match (catch-all), got %+v", srvHTTPS[10].Match)
+	}
+	if srvHTTPS[10].Handle[0].Upstreams[0].Dial != "127.0.0.1:4321" {
+		t.Errorf("[10] fallback dial mismatch: %s", srvHTTPS[10].Handle[0].Upstreams[0].Dial)
 	}
 }
 
@@ -360,6 +372,46 @@ func TestPBAPIRouteJSONNoStore(t *testing.T) {
 	for _, want := range []string{`"deferred":true`, `"Cache-Control":["no-store"]`, `"Content-Type":["application/json*"]`} {
 		if !strings.Contains(string(route.Handle[0]["response"]), want) {
 			t.Errorf("response ops missing %s: %s", want, route.Handle[0]["response"])
+		}
+	}
+}
+
+// The files route sandboxes script execution for direct visits (an SVG
+// with <script> uploaded by an article:* author must not run in this
+// origin when its /api/files/* URL is opened top-level) while leaving
+// <img> embedding untouched, and must precede pbAPIRoute in both tables.
+func TestPBFilesRouteSandboxHeaders(t *testing.T) {
+	pub := pbFilesRoute(systemFilesRouteID)
+	mgmt := pbFilesRoute("")
+	if !reflect.DeepEqual(pub.Handle, mgmt.Handle) {
+		t.Errorf("public and management files routes must share the handler chain")
+	}
+	if len(pub.Handle) != 2 || pub.Handle[0].Handler != "headers" || pub.Handle[1].Handler != "reverse_proxy" {
+		t.Fatalf("want [headers, reverse_proxy], got %+v", pub.Handle)
+	}
+	if pub.Handle[1].Upstreams[0].Dial != pbAPIHost {
+		t.Errorf("reverse_proxy should dial pb, got %s", pub.Handle[1].Upstreams[0].Dial)
+	}
+	if got := matchPaths(pub); len(got) != 1 || got[0] != "/api/files/*" {
+		t.Errorf("files route should match only /api/files/*, got %v", got)
+	}
+	resp := pub.Handle[0].Headers.Response
+	if resp == nil {
+		t.Fatalf("headers handler must carry response ops: %+v", pub.Handle[0])
+	}
+	if got := resp.Set["Content-Security-Policy"]; !slices.Equal(got, []string{"default-src 'none'; sandbox"}) {
+		t.Errorf("CSP should sandbox direct visits, got %v", got)
+	}
+	if got := resp.Set["X-Content-Type-Options"]; !slices.Equal(got, []string{"nosniff"}) {
+		t.Errorf("nosniff should be set, got %v", got)
+	}
+	wire, err := json.Marshal(pub.Handle[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"Content-Security-Policy":["default-src 'none'; sandbox"]`, `"X-Content-Type-Options":["nosniff"]`} {
+		if !strings.Contains(string(wire), want) {
+			t.Errorf("wire form missing %s: %s", want, wire)
 		}
 	}
 }
@@ -552,7 +604,7 @@ func TestBuildFullConfig_HTTPOnly_NoTLS(t *testing.T) {
 
 	// Route order must mirror the HTTPS path:
 	//   system API → system admin → system cache rules → (user rules — none here) → Astro fallback
-	wantHead := []string{systemAPIRouteID, systemAdminRouteID}
+	wantHead := []string{systemFilesRouteID, systemAPIRouteID, systemAdminRouteID}
 	if len(plain.Routes) < len(wantHead)+1 {
 		t.Fatalf("srv_plain route count too small: got %d (%+v)", len(plain.Routes), plain.Routes)
 	}

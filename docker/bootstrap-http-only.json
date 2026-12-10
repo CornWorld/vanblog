@@ -45,6 +45,22 @@
           "listen": [":8080"],
           "routes": [
             {
+              "@id": "vanblog-bootstrap-mgmt-files",
+              "match": [{"path": ["/api/files/*"]}],
+              "handle": [
+                {
+                  "handler": "headers",
+                  "response": {
+                    "set": {"Content-Security-Policy": ["default-src 'none'; sandbox"], "X-Content-Type-Options": ["nosniff"]}
+                  }
+                },
+                {
+                  "handler": "reverse_proxy",
+                  "upstreams": [{"dial": "127.0.0.1:8090"}]
+                }
+              ]
+            },
+            {
               "@id": "vanblog-bootstrap-mgmt-api",
               "match": [{"path": ["/api/*"]}],
               "handle": [

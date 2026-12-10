@@ -234,10 +234,10 @@ func TestManagementServerIncludesStaticRoutes(t *testing.T) {
 	if srv == nil || len(srv.Listen) != 1 || srv.Listen[0] != ":8080" {
 		t.Fatalf("unexpected mgmt server: %+v", srv)
 	}
-	// api + _/ + 3 admin + len(themeNames)×2 static + pack-static + fallback.
-	want := 2 + 3 + len(themeNames)*2 + 1 + 1
+	// files + api + _/ + 3 admin + len(themeNames)×2 static + pack-static + fallback.
+	want := 3 + 3 + len(themeNames)*2 + 1 + 1
 	if len(srv.Routes) != want {
-		t.Fatalf("expected %d routes (2 pb + static + pack-static + fallback), got %d", want, len(srv.Routes))
+		t.Fatalf("expected %d routes (3 pb + static + pack-static + fallback), got %d", want, len(srv.Routes))
 	}
 	// The mirror repeats the public static routes WITHOUT @id (Caddy >= 2.10
 	// rejects duplicate IDs across servers), so locate the admin static route

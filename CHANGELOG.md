@@ -66,6 +66,7 @@
 - `base` 主题：取不到、未发布、私密的文章页返回真 404。
 - `vanblog.sh uninstall` 不再连备份一起删（v1.2.1），带单测 `scripts/test/vanblog-uninstall.test.sh`。
 - Caddy 给 `/api/*` 的 JSON 响应加 `Cache-Control: no-store`，外层 CDN 不会缓存已登录用户的响应。
+- Caddy 给 `/api/files/*` 加 `Content-Security-Policy: default-src 'none'; sandbox` 与 `nosniff`：带脚本的 SVG 被低权限作者（`article:` 权限即可上传 media）传上来、再有人直开文件 URL 时，脚本不再以本站源执行；`<img>` 嵌入不受影响。与「正文不消毒」无关——那是作者可信，这是上传面。
 - `vendor-sync sync-headers` 对没有 `UPSTREAM:` 行的文件头会写出重复的 `/*`；`metrics` 的漂移敞口连克隆里的远端分支一起数（克隆的 `HEAD` 停在 pinned 时不再恒为 0）；`check` 不再把点开头的本地文件（`.metadata_never_index` 这类）算成孤儿。
 - eslint 配置给 theme host 补上 `AbortSignal` 全局。
 
