@@ -16,7 +16,7 @@
     "@tailwindcss/vite": "^4.3.2",
     "@vanblog/sdk": "workspace:*",
     "astro": "^7.4.14",
-    "katex": "^0.16.0",
+    "katex": "^0.19.1",
     "rehype-katex": "^7.0.1",
     "remark-directive": "^4.0.0",
     "remark-math": "^6.0.0",

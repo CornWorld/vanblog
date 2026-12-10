@@ -25,6 +25,9 @@
     "eslint": "^10.6.0",
     "playwright": "^1.63.0",
     "typescript-eslint": "^8.62.1",
-    "vite": "^8.4.2"
+    "vite": "^8.4.2",
+    "typescript": "^5.9.3",
+    "eslint-plugin-astro": "^3.2.3",
+    "astro-eslint-parser": "^3.2.0"
   }
 }
