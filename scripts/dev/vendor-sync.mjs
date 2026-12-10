@@ -99,6 +99,8 @@ function cmdCheck(m) {
     const root = path.join(THEME, dir);
     if (!fs.existsSync(root)) continue;
     for (const f of fs.readdirSync(root, { recursive: true })) {
+      // 点开头的文件和目录不算 vendor 件(.metadata_never_index、.DS_Store 这类本地痕迹)。
+      if (f.split(path.sep).some((part) => part.startsWith("."))) continue;
       const relPath = path.join(dir, f).replaceAll(path.sep, "/");
       if (!fs.statSync(path.join(THEME, relPath)).isFile()) continue;
       if (HEADER_ALLOW.has(path.basename(relPath))) continue;
@@ -239,8 +241,10 @@ function cmdSyncHeaders(m) {
       const stop = Math.max(end, start + 1);
       next = [...lines.slice(0, start), ...gen, ...lines.slice(stop)];
     } else if (lines[0] === "/*") {
+      // 首行是裸 "/*":头注释已开但还没有 UPSTREAM 行 → 规范行顶替这一行
+      // (保留它会在文件头留下第二个 "/*")。
       const at = Math.max(end, 1);
-      next = [...lines.slice(0, at), ...gen, ...lines.slice(at)];
+      next = [...gen, ...lines.slice(at)];
     } else {
       console.error(`  skip(头注释无 UPSTREAM 且首行非 "/*",需手工迁移): ${e.local}`);
       continue;
@@ -296,11 +300,18 @@ function cmdMetrics(m, asJson) {
   const totalDev = devEntries.reduce((a, x) => a + x.n, 0);
 
   const atPinned = m.files.filter((e) => (e.upstream ?? []).every((s) => shaOf(m, s) === m.upstream.pinned)).length;
-  let drift = null, driftCommits = 0;
-  try {
-    driftCommits = +git(worktree, ["rev-list", "--count", `${m.upstream.pinned}..HEAD`, "--", m.upstream.root]);
-    drift = driftCommits;
-  } catch { /* 非 git 或浅克隆 */ }
+  // 漂移敞口按克隆里能看到的最新上游算。fetch 不会动克隆的 HEAD(它可能一直停在 pinned),
+  // 只数 HEAD 会恒为 0——连远端分支一起数,取最大的那个。
+  // 具体分支名排在 origin/HEAD 前面:数一样多时提示里给的是看得懂的分支名
+  const DRIFT_REFS = ["HEAD", "origin/master", "origin/main", "origin/HEAD"];
+  let drift = null, driftCommits = 0, driftRef = null;
+  for (const ref of DRIFT_REFS) {
+    let n;
+    try { n = +git(worktree, ["rev-list", "--count", `${m.upstream.pinned}..${ref}`, "--", m.upstream.root]); }
+    catch { continue; /* 这个 ref 在克隆里不存在 */ }
+    if (driftRef === null || n > driftCommits) { driftCommits = n; driftRef = ref; }
+  }
+  if (driftRef !== null) drift = driftCommits;
 
   const policyDist = {};
   for (const e of m.files) { const p = policyOf(e); policyDist[p] = (policyDist[p] ?? 0) + 1; }
@@ -323,7 +334,11 @@ function cmdMetrics(m, asJson) {
       entries_at_pinned: atPinned, entries_bumped: m.files.length - atPinned,
       pinned: m.upstream.pinned,
       upstream_commits_since_pinned_in_scope: drift,
-      drift_exposure: drift === null ? "unknown(上游 worktree 非 git)" : driftCommits === 0 ? "0(与 pinned 同步)" : `${driftCommits} 个上游提交未评估 — 跑 affected ${m.upstream.pinned}..HEAD`,
+      upstream_ref: driftRef,
+      drift_exposure:
+        drift === null ? "unknown(上游 worktree 非 git)"
+        : driftCommits === 0 ? `0(克隆的 HEAD 与远端分支都在 pinned;克隆不 fetch 看不到新提交:git -C ${m.upstream.worktree} fetch)`
+        : `${driftCommits} 个上游提交未评估(${driftRef})— 跑 affected ${m.upstream.pinned}..${driftRef}`,
     },
   };
   if (asJson) { console.log(JSON.stringify(out, null, 2)); return; }
