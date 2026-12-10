@@ -49,6 +49,14 @@
               "match": [{"path": ["/api/*"]}],
               "handle": [
                 {
+                  "handler": "headers",
+                  "response": {
+                    "deferred": true,
+                    "require": {"headers": {"Content-Type": ["application/json*"]}},
+                    "set": {"Cache-Control": ["no-store"]}
+                  }
+                },
+                {
                   "handler": "reverse_proxy",
                   "upstreams": [{"dial": "127.0.0.1:8090"}]
                 }
