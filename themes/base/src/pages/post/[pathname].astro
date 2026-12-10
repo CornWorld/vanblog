@@ -9,9 +9,11 @@ const { pathname } = Astro.params;
 if (!pathname) return Astro.redirect('/404');
 
 // Look up the post by its custom pathname field.
+// pathname 的存储混用 "/slug" 与 "slug" 两种写法,路由参数没有前导斜杠:两种都匹配。
+const esc = pathname.replace(/"/g, '\\"');
 try {
   const post = await pb.collection('posts').getFirstListItem<Post>(
-    `pathname="${pathname}" && deleted=false`,
+    `(pathname="/${esc}" || pathname="${esc}") && deleted=false`,
     { fields: 'id,status,private' }
   );
 

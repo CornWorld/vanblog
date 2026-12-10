@@ -2,13 +2,14 @@
 // base 主题 · 关于: 渲染 site.aboutContent。
 import BaseLayout from '@vanblog/base/layouts/BaseLayout.astro';
 import { renderMarkdown } from '@vanblog/base/lib/markdown/renderer';
+import { sanitizeHtml } from '../lib/sanitizeHtml';
 const site = await Astro.locals.getSite();
 const content = site?.aboutContent || '';
 let html = '';
 if (content.trim()) {
   try {
     const { code } = await renderMarkdown(content);
-    html = code;
+    html = sanitizeHtml(code);
   } catch {
     html = '';
   }

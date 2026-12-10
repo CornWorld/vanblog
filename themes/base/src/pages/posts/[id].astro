@@ -3,26 +3,10 @@
 import BaseLayout from '@vanblog/base/layouts/BaseLayout.astro';
 import { renderMarkdown } from '@vanblog/base/lib/markdown/renderer';
 import type { Post } from '@vanblog/sdk';
+import { sanitizeHtml } from '../../lib/sanitizeHtml';
 const pb = Astro.locals.pb;
 const { id } = Astro.params;
 if (!id) return Astro.redirect('/404');
-
-// 轻量 sanitize: 与平台层一致, 移除可执行元素 (存储型 XSS 防御)。
-function sanitizeHtml(html: string): string {
-  return html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '')
-    .replace(/<script\b[^>]*\/?>/gi, '')
-    .replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe\s*>/gi, '')
-    .replace(/<iframe\b[^>]*\/?>/gi, '')
-    .replace(/<object\b[^>]*>[\s\S]*?<\/object\s*>/gi, '')
-    .replace(/<object\b[^>]*\/?>/gi, '')
-    .replace(/<embed\b[^>]*\/?>/gi, '')
-    .replace(/<base\b[^>]*\/?>/gi, '')
-    .replace(/<meta\b[^>]*\/?>/gi, '')
-    .replace(/\s+on[a-z][a-z0-9_]*\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/(\s(?:href|src|xlink:href|action)\s*=\s*)(["'])\s*(?:javascript|vbscript)\s*:[^"'<]*\2/gi, '$1$2#')
-    .replace(/\s+srcdoc\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
-}
 
 let post: Post | null;
 let html = '';
@@ -33,6 +17,10 @@ try {
   }
 } catch {
   post = null;
+}
+if (!post) {
+  // 与 post/[pathname].astro 一致:取不到、未发布、私密一律 404,不留软 404。
+  Astro.response.status = 404;
 }
 if (post) {
   try {
