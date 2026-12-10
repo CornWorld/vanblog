@@ -31,4 +31,5 @@ while IFS= read -r f; do
   fi
 done < <(find "$DEST/internal" "$DEST/developer" -name '*.md')
 
+
 echo "docs/.site content mirrored: $(find "$DEST" -name '*.md' | wc -l | tr -d ' ') pages"

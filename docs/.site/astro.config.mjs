@@ -8,6 +8,13 @@ import { defineConfig } from 'astro/config';
 import { unified } from '@astrojs/markdown-remark';
 import starlight from '@astrojs/starlight';
 import rehypeMdLinks from './rehype-md-links.mjs';
+import { readFileSync } from 'node:fs';
+
+// shiki 没有 caddyfile 语法,注册同目录的最小 TextMate 语法(注释/占位符/
+// 字符串/行首指令/站点地址/端口/大括号),否则 ```caddyfile 块整块无高亮。
+const caddyfileGrammar = JSON.parse(
+  readFileSync(new URL('./caddyfile.tmLanguage.json', import.meta.url), 'utf8'),
+);
 
 export default defineConfig({
   site: 'https://docs.vanblog.corn.im',
@@ -20,6 +27,8 @@ export default defineConfig({
       title: 'Vanblog',
       description: '基于 PocketBase + Astro 的个人博客系统 —— 开箱即用、高性能、数据自我控制',
       defaultLocale: 'zh',
+      expressiveCode: { shiki: { langs: [caddyfileGrammar] } },
+      disable404Route: true,
       sidebar: [
         {
           label: '上手',

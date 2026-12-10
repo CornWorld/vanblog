@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vscode/main/extensions/css/syntaxes/css.tmLanguage.json",
+  "name": "caddyfile",
+  "scopeName": "source.caddyfile",
+  "fileTypes": ["Caddyfile", "caddyfile"],
+  "patterns": [
+    { "name": "comment.line.number-sign.caddyfile", "match": "#.*$" },
+    { "name": "variable.environment.caddyfile", "match": "\\{\\$[A-Za-z_][A-Za-z0-9_]*\\}" },
+    { "name": "variable.other.placeholder.caddyfile", "match": "\\{[a-z][A-Za-z0-9_\\-.]*\\}" },
+    { "name": "string.quoted.double.caddyfile", "match": "\"([^\"\\\\]|\\\\.)*\"" },
+    { "name": "string.quoted.single.caddyfile", "match": "'([^'\\\\]|\\\\.)*'" },
+    {
+      "name": "keyword.control.caddyfile",
+      "match": "^\\s*(?:reverse_proxy|file_server|respond|handle|handle_path|rewrite|redirect|header|request_header|request_body|matcher|basicauth|tls|acme_dns|on_demand|encode|log|root|try_files|templates|abort|bind|php_fastcgi|file_manager|browse|method|invoke|forward_auth|copy_response_headers|copy_request_headers|header_up|header_down|flush_interval|lb_policy|lb_try_duration|lb_try_interval|stream_timeout|response_header_timeout|dial_timeout|max_buffer_size|transport)\\b"
+    },
+    { "name": "entity.name.type.site-address.caddyfile", "match": "^[^\\s#{}]+(?=[^{]*\\{)" },
+    { "name": "constant.numeric.port.caddyfile", "match": ":(\\d{1,5})\\b" },
+    { "name": "punctuation.brackets.curly.caddyfile", "match": "[{}]" }
+  ]
+}

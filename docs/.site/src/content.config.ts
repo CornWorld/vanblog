@@ -6,6 +6,10 @@ import { defineCollection } from 'astro:content';
 import { docsLoader, i18nLoader } from '@astrojs/starlight/loaders';
 import { docsSchema } from '@astrojs/starlight/schema';
 
+// i18n 集合必须非空:Starlight 的 translations 工具恒查 getCollection('i18n'),
+// 空集合会打 "does not exist or is empty" 告警,空目录连带 loader 的
+// "No files found" 告警。src/content/i18n/zh.json 是故意留空的占位
+// ({} = 不覆盖任何内置 UI 字符串)。
 export const collections = {
   docs: defineCollection({ loader: docsLoader(), schema: docsSchema() }),
   i18n: defineCollection({ loader: i18nLoader() }),
