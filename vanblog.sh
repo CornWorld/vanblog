@@ -13,7 +13,7 @@ set -uo pipefail
 
 VANBLOG_BASE_PATH="${VANBLOG_BASE_PATH:-/var/vanblog}"
 VANBLOG_DATA_PATH="${VANBLOG_BASE_PATH}/data"
-VANBLOG_SCRIPT_VERSION="v1.2.0"
+VANBLOG_SCRIPT_VERSION="v1.2.1"
 
 # 镜像源(根据 CN 自动切换)
 DEFAULT_IMAGE="${VANBLOG_IMAGE:-ghcr.io/cornworld/vanblog:prod-edge}"
@@ -171,7 +171,8 @@ detect_cn() {
         [[ "${CN:-}" = "true" || "${CN:-}" = "1" ]] && return 0 || return 1
     fi
     if command -v curl >/dev/null 2>&1; then
-        if curl -m 5 -s https://ipapi.co/json 2>/dev/null | grep -q '"China"'; then
+        # grep 读进程替换而不是管道:pipefail 下 curl 失败会和 grep -q 抢着决定退出码(shellcheck SC2337)。
+        if grep -q '"China"' < <(curl -m 5 -s https://ipapi.co/json 2>/dev/null); then
             return 0
         fi
     fi
@@ -535,19 +536,55 @@ restore_vanblog() {
     gum_ok "恢复成功,请手动启动: ./vanblog.sh start"
 }
 
+# backup_vanblog 写出的备份文件;卸载时保留。
+list_backups() {
+    local f
+    for f in "${VANBLOG_BASE_PATH}"/vanblog-backup-*; do
+        [[ -e "$f" ]] && printf '%s\n' "$f"
+    done
+    return 0
+}
+
+# 只删安装产物:数据目录和脚本生成的编排文件。安装目录里的其他东西
+#(备份、用户自己放的文件)不动。
+remove_install_files() {
+    local data_path="${VANBLOG_DATA_PATH}"
+    if [[ -z "$data_path" || "$data_path" == "/" || "$data_path" == "$VANBLOG_BASE_PATH" ]]; then
+        gum_err "拒绝删除无效的数据目录: ${data_path:-<空>}"
+        return 1
+    fi
+    [[ -e "$data_path" ]] && rm -rf "$data_path"
+    rm -f "${VANBLOG_BASE_PATH}/docker-compose.yml" \
+          "${VANBLOG_BASE_PATH}/docker-compose.maintenance.yml"
+}
+
 uninstall_vanblog() {
+    local backups
+    backups=$(list_backups)
     gum_err "卸载 Vanblog — 数据将被删除!"
-    gum_warn "此操作不可逆"
+    gum_warn "将删除 ${VANBLOG_DATA_PATH} 和 docker-compose*.yml,此操作不可逆"
+    if [[ -n "$backups" ]]; then
+        gum_info "以下备份会保留:"
+        printf '%s\n' "$backups"
+    fi
     gum_ask "确认卸载?" n || return 0
 
     dc down -v 2>/dev/null || true
-    rm -rf "$VANBLOG_BASE_PATH"
+    remove_install_files || true
+
+    # 目录空了才删:还剩备份或用户自己的文件就留着。
+    if [[ -d "$VANBLOG_BASE_PATH" ]] && [[ -z "$(ls -A "$VANBLOG_BASE_PATH")" ]]; then
+        rmdir "$VANBLOG_BASE_PATH"
+    fi
 
     if [[ -n "$1" ]] && [[ "$1" = "purge" ]]; then
         docker rmi -f "$DEFAULT_IMAGE" "$CN_IMAGE" 2>/dev/null || true
         gum_ok "镜像已清理"
     fi
     gum_ok "Vanblog 已卸载"
+    if [[ -n "$backups" ]]; then
+        gum_info "备份保留在 ${VANBLOG_BASE_PATH}"
+    fi
 }
 
 enter_maintenance() {
@@ -594,7 +631,7 @@ Vanblog 一键管理脚本 ${VANBLOG_SCRIPT_VERSION}
   ./vanblog.sh backup         # 备份数据(tar.gz)
   ./vanblog.sh restore        # 从备份恢复
   ./vanblog.sh maintenance    # 进入维护模式(暴露 8080)
-  ./vanblog.sh uninstall [purge]  # 卸载(purge 同时删镜像)
+  ./vanblog.sh uninstall [purge]  # 卸载(purge 同时删镜像;vanblog-backup-* 备份保留)
   ./vanblog.sh pack list      # 列出已安装的 Pack(主题/扩展)
   ./vanblog.sh pack status    # 查看 Pack 生命周期状态
   ./vanblog.sh pack plan      # 部署预检(只读)

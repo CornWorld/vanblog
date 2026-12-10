@@ -35,3 +35,6 @@ jobs:
           # 仓库根目录的安装器(entrypoint*.sh 不存在于根,只有 docker/ 下那份,
           # 已被上面的 find 覆盖 —— 保留这个判断只为将来真加了根级脚本)。
           if [ -f vanblog.sh ]; then shellcheck -S warning vanblog.sh; fi
+      # 卸载会删数据目录:备份保留、拒绝删除无效路径这两条行为要有回归保护。
+      - name: vanblog.sh uninstall unit test
+        run: bash scripts/test/vanblog-uninstall.test.sh
