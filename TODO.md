@@ -11,15 +11,12 @@
 ## 2. 发布与运维
 
 
-- [ ] **文档站构建还有三条告警，外加 `caddyfile` 代码块没有语法高亮。** 告警是：`i18n` 集合为空（`src/content/i18n/` 是空目录）、starlight 的 i18n loader 找不到文件、`docs → 404` 条目不存在。之前的 `Duplicate id` 告警已经不出现了。都不影响构建。高亮是因为 shiki 没有 caddyfile 语法，`reverse-proxy.md`、`deployment.md` 里各有一段。
-- [ ] **`prod-edge` 镜像停在 10-20。** 10-22 那次 Test Build 因 npmjs 503 失败，之后 main-go 又进了提交。重跑一次。
-- [ ] **v1.0.0 之后积了一批提交没发版。** 2026-12-09 时 `main-go` 上是 14 个，之后还有文档清理那一批。依赖升级与对齐上游这批已于 2026-12-10 推送并合并到 `main-go`（`bd8fe62b` 起共 13 个提交，含 workspace 显式枚举 `e09e97f0`），只差切版本发版。
 - [ ] **文档站部署没自动化。** 站点在 `docs.vanblog.corn.im`（Pages 项目 `vanblog-docs`，Direct Upload，没连 Git）。现在每次改文档要手动 `wrangler pages deploy`，想自动化就给 `docs.yml` 加一个带 `CLOUDFLARE_API_TOKEN` 的部署步骤。
-- [ ] **PocketBase 生成的 `types.d.ts` 自带 3 处类型错误。** `make -C vault pbtypes` 之后对这个文件跑 `tsc`（关掉 `skipLibCheck`）可以复现：第 1400 行缺 `declare`、`rootFS` 和 `fieldWithType` 两个接口继承不兼容。给 `pb_hooks` 配类型检查时要开 `skipLibCheck`。
+- [ ] **PocketBase 生成的 `types.d.ts` 自带 3 处类型错误。** `make -C vault pbtypes` 之后对这个文件跑 `tsc`（关掉 `skipLibCheck`）可以复现：第 1400 行缺 `declare`、`rootFS` 和 `fieldWithType` 两个接口继承不兼容。给 `pb_hooks` 配类型检查时要开 `skipLibCheck`。2026-12-11 复核仍是同样 3 处；生成器（`vault/cmd/pbtypes`）是逐字节拷贝 PB 内嵌文件，打补丁会与 PB 运行时自写版本分叉，暂不改生成器。
 - [ ] **ARM 镜像只在 Docker Desktop（Apple Silicon）上验证过。** 构建、旅程、Artalk 链路都跑通了；别的 ARM 机器没试。
-- [ ] **oci-sg-1 上的 `vanblog:dev` 镜像是旧的**（10-30 的记录：8 月 31 日的二进制）。先确认还在不在。
-- [ ] **`@types/hast` 钉在 3.0.4**（`app/package.json` 写的精确版本）。树里其余依赖（shiki、`@astrojs/markdown-remark`）都还在 3.x，等它们统一到 4.x 再松。
-- [ ] **这次没升的依赖**：TypeScript 仍是 5.9（7 没上）、pnpm 仍是 10.28（12 没上）、KaTeX 仍是 0.16、`lab` 的依赖没动。
+- [ ] **oci-sg-1 上的 `vanblog:dev` 镜像是旧的。** 2026-12-11 复核：镜像还在（`e11a8ececde0`），构建于 2026-08-30（无 revision 标签），同机 `prod-latest` 是 2026-10-14 的 v1.0.0。需要时在该机重建。
+- [ ] **`@types/hast` 钉在 3.0.4**（`app/package.json` 精确版本）。2026-12-11 实测：松绑到 ^3.0.4（解析 3.0.5）后 app `astro check` 出现 3 个错误，收紧点在 hast `Properties`（`className`/`rel` 按数组类型），出错文件是 `app/src/lib/markdown/plugins/class-names.ts`、`rehype-enhance.ts`（⚠ 禁区）。松绑前先解禁区把那两处赋值改数组化。另注：@types/hast 没有 4.x，最新就是 3.0.5。
+- [ ] **没升的依赖及阻塞原因**（2026-12-11 评估）：TypeScript 停 5.9——TS 7 被 `astro check` 明确拒绝（7.1+ 实验路径 `@astrojs/ts-content-mapper`），TS 6 让 app check 在 `app/src/lib/**`（⚠ 禁区）大面积报错（全局 JSX 命名空间、模块解析）；pnpm 停 10.28——pnpm 12 移除了 `shamefully-hoist`，app 锁定区代码靠提升模块（`codemirror`、`@astrojs/internal-helpers`）解析，迁 12 须先解禁区改显式依赖。KaTeX 已于同日升到 `^0.19.1`（app/base/vanblog 主题，markdown 单测 38/38 通过）。
 
 ## 3. 对齐上游
 

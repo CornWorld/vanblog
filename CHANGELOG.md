@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-12-11
+
 - 文档与生态治理：质量审查 agent（`#agent_doc-reviewer`）、重复内容标准（`docs/quality/doc-standard.md`）、检测脚本（`scripts/check/doc-dup-check.mjs`）、去 AI 味写作 skill（`.agents/skills/de-ai-write`）、用户文档分层（reference / guide / faq）、README 门面、LICENSE、SECURITY、Issue 模板、CONTRIBUTING。
 - Demo 站：`vanblog.corn.im` 线上演示（后台 demo/demo1234），部署指南 `docs/guide/demo.md` + 初始化脚本 `scripts/ops/demo-setup.sh`。
 
@@ -79,6 +81,7 @@
 - `.dockerignore` 排除 `vault/pb_data`、`vault/bin`、`.env`、`.mcp.json`、`refs/` 和 OCR 配置。
 - CI 增加主题单测、管线单测和 `vanblog.sh` 卸载的单测。
 - shellcheck 0.12 的 SC2337（`pipefail` 下 `cmd | grep -q` 的退出码有竞态）四处改成 `grep -q … < <(cmd)`：`vanblog.sh`、`scripts/test/e2e-journey.sh` 各一处，`scripts/test/install-test.sh` 两处。
+- KaTeX `0.16` → `0.19`（app 与 base/vanblog 主题；管线单测 38/38 通过）。依赖评估结论：TypeScript 停 5.9（7 被 `astro check` 拒绝，6 让 app check 在 `app/src/lib/**` 大面积报错）、pnpm 停 10.28（12 移除 `shamefully-hoist`，锁定区代码靠提升模块解析）、`@types/hast` 仍钉 3.0.4（3.0.5 收紧 `Properties` 类型，修复点在锁定区）。根 `package.json` 显式加 `typescript` 与 eslint astro 插件，不再靠 hoist 与自动装 peer（后者会选到 TS 7 导致 eslint 直接失败）。
 
 ### 文档
 
@@ -86,6 +89,7 @@
 - `docs/guide/comments-artalk.md`：启用后要重启容器、数据在卷里的位置、手动建管理员要带 `-w`。
 - `docs/reference/themes.md`、`docs/developer/theme-implementer-guide.md`：Astro 7 与主题契约 2；新增 §6.5「Markdown 渲染结果里有什么」（主题要出哪些样式、复制怎么绑）。`docs/developer/vendor-islands-design.md`：本轮的偏离对照与审计指标，Markdown 几行改成管线口径，并更正了「div 入 pre 被解析器强制闭合」的误记。`TODO.md` 按处置结果重写。
 - `docs/guide/comments-artalk.md`、`docs/guide/demo.md`、`README.md`、`docker-compose.yml`：`prod-artalk` 的镜像 tag。
+- 文档站构建告警清零：i18n 集合种空 `zh.json` 占位（Starlight 恒查该集合）、404 改走本站 `src/pages/404.astro` 并关内置路由（docs 条目 `404` 与 `[...slug]` 冲突且不生成根 `404.html`）、`` ```caddyfile `` 注册最小 TextMate 语法恢复高亮（shiki 无此语法）。
 
 ## [0.54.0-corn.x] — 2026-06 起（重构主线）
 
