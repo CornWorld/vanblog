@@ -188,9 +188,17 @@ wait_theme() { # wait_theme <期望主题> <轮数x2s>
 }
 # 切走前让 $ACTIVE 缓存一篇文章的列表和详情——T13 要证明切回后它们不再被端出。
 SWITCH_ID=$(seed '{"title":"E2E-SWITCH-MARKER 切换期间改私密","content":"SECRET-E2E-SWITCH","status":"published","private":false,"pathname":"/e2e-switch","deleted":false}' | jq -r '.id // "null"')
-sleep 2
 curl -s "$BASE/" >/dev/null
-check "curl -s \"$BASE/post/e2e-switch\" | grep -q 'SECRET-E2E-SWITCH'" "T10a 切走前文章公开可读(由 $ACTIVE 渲染并缓存)"
+# T10a 轮询等待渲染落位(照 T7 形态):SSR 首访、钩子 revalidate 与主题缓存都是异步的,
+# 单发断言曾把 browser 必需检查随机打红(48503040576 同代码重跑全过)。
+SWITCH_OK=0
+for i in $(seq 1 10); do
+  sleep 1
+  CODE=$(curl -s --max-time 10 -o /tmp/vb-switch-page.out -w '%{http_code}' "$BASE/post/e2e-switch")
+  if [ "$CODE" = "200" ] && grep -q 'SECRET-E2E-SWITCH' /tmp/vb-switch-page.out; then SWITCH_OK=1; break; fi
+done
+rm -f /tmp/vb-switch-page.out
+check "[ \"\$SWITCH_OK\" = 1 ]" "T10a 切走前文章公开可读(由 $ACTIVE 渲染并缓存,${i}s 内)"
 patch_theme "$OTHER"
 check "wait_theme '$OTHER' 15" "T10 site.activeTheme→$OTHER 经 poll 生效(≤30s)"
 if [ "$OTHER" = "base" ]; then

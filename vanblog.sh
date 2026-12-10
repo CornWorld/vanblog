@@ -577,7 +577,7 @@ uninstall_vanblog() {
         rmdir "$VANBLOG_BASE_PATH"
     fi
 
-    if [[ -n "$1" ]] && [[ "$1" = "purge" ]]; then
+    if [[ -n "${1:-}" ]] && [[ "$1" = "purge" ]]; then
         docker rmi -f "$DEFAULT_IMAGE" "$CN_IMAGE" 2>/dev/null || true
         gum_ok "镜像已清理"
     fi
@@ -729,7 +729,7 @@ if [[ $# -gt 0 ]]; then
         backup)      backup_vanblog 0 ;;
         restore)     restore_vanblog 0 ;;
         maintenance) enter_maintenance ;;
-        uninstall)   uninstall_vanblog "$2" ;;
+        uninstall)   uninstall_vanblog "${2:-}" ;;
         pack)        shift; pack_cli "$@" ;;
         diagnose)    diagnose_vanblog 0 ;;
         -h|--help|help) show_usage ;;
