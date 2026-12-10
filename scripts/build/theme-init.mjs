@@ -76,6 +76,19 @@ try {
 }
 pkgJson.name = `@vanblog/theme-${name}`;
 writeFileSync(pkgJsonPath, JSON.stringify(pkgJson, null, 2) + '\n');
+// Register in the explicit workspace list. pnpm-workspace.yaml enumerates
+// tracked themes (themes/base, themes/vanblog); a glob would also sweep in
+// the gitignored themes/dreamcat/ local copy and pollute the root lockfile.
+const wsPath = join(REPO_ROOT, 'pnpm-workspace.yaml');
+const wsEntry = `  - "themes/${name}"`;
+let ws = readFileSync(wsPath, 'utf8');
+if (!ws.includes(wsEntry)) {
+  const anchor = '  - "themes/base"';
+  ws = ws.includes(anchor)
+    ? ws.replace(anchor, `${anchor}\n${wsEntry}`)
+    : ws.replace(/packages:\n/, `packages:\n${wsEntry}\n`);
+  writeFileSync(wsPath, ws);
+}
 
 console.log(`theme-init: ✓ themes/${name}/ ready`);
 console.log('');

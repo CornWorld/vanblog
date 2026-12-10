@@ -93,7 +93,7 @@ await pb.collection('posts').create({ title: 'New Post' });
 
 ## Monorepo 结构
 
-- `sdk/`、`app/`、`lab/`、`themes/*`、`docs/.site` 直接位于仓库根目录(不是 `packages/…`),由 `pnpm-workspace.yaml` 声明。
+- `sdk/`、`app/`、`lab/`、`themes/base`、`themes/vanblog`、`docs/.site` 直接位于仓库根目录(不是 `packages/…`),由 `pnpm-workspace.yaml` 显式枚举声明(新主题由 `theme-init` 注册)。`themes/dreamcat/` 是被忽略的本地开发副本、规范源在独立仓 `CornWorld/vanblog-theme-dreamcat`,有意不在 workspace 内——用 glob 会被根 `pnpm install` 扫进根 lockfile;同步见 `scripts/dev/sync-dreamcat.sh`。
 - SDK 的 vanblog 服务命名空间都在 `sdk/src/services.ts`;`client.extend()` 机制内联在 `sdk/src/client.ts`(无独立 extend.ts);共享 record 模型在 `sdk/src/models/`。
 
 ## 缓存失效(revalidate)

@@ -2,7 +2,8 @@ packages:
   - "sdk"
   - "app"
   - "lab"
-  - "themes/*"
+  - "themes/base"
+  - "themes/vanblog"
   - "docs/.site"
 
 onlyBuiltDependencies:
