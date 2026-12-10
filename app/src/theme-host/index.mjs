@@ -19,7 +19,11 @@ const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT || 4321);
 const POLL_INTERVAL_MS = Number(process.env.VANBLOG_THEME_POLL_MS || 5000);
 
-const host = createThemeHost();
+// The host purges a theme's page cache by calling its own /api/revalidate.
+// A wildcard bind is reachable on loopback; anything else only on that address.
+const SELF_HOST = HOST === '0.0.0.0' || HOST === '::' ? '127.0.0.1' : HOST;
+
+const host = createThemeHost({ selfUrl: `http://${SELF_HOST}:${PORT}` });
 
 // ============================================================
 // Graceful Shutdown

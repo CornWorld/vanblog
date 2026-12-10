@@ -31,10 +31,26 @@ const themeNamePattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 // `vanblogCompatibility` ("^2", "2", "2.x", "*", absent = any); a declared
 // major mismatch refuses the load — switchTheme then keeps the current
 // theme serving instead of crashing into an incompatible one.
+//
 // 2 = built against Astro 7 (host image on @astrojs/node 11). A theme built
 // against Astro 6 imports packages (e.g. `server-destroy`) that no longer
 // exist in the host's node_modules and fails at import time.
 export const THEME_COMPAT_VERSION = 2;
+
+// PAGE_CACHE_TAGS lists every cache tag a theme's routeRules can attach
+// (themes/shared-config.mjs; app/test/lifecycle.test.mjs checks the two stay
+// in sync). A theme that becomes active again is purged for all of them — see
+// purgeStalePages.
+export const PAGE_CACHE_TAGS = ['posts', 'home'];
+
+// Header carrying the theme a cache purge is addressed to. Honoured only on
+// POST /api/revalidate without X-Forwarded-For, i.e. from inside the
+// container: Caddy adds X-Forwarded-For to every request coming from outside.
+const PURGE_TARGET_HEADER = 'x-vanblog-theme';
+
+// A purge that neither succeeds nor fails within this time is treated as
+// failed: the theme switch must not hang on a stuck endpoint.
+const PURGE_TIMEOUT_MS = 5000;
 
 function assertThemeCompatibility(name, themeJson) {
   const range = themeJson?.vanblogCompatibility;
@@ -56,6 +72,14 @@ function assertThemeCompatibility(name, themeJson) {
  * @property {number} [maxLoadedThemes] LRU cap for cached handlers.
  * @property {string} [adminDistDir]    Standalone admin SSR build dir.
  * @property {typeof fetch} [fetchImpl] Injectable fetch (tests inject a fake PB).
+ * @property {string} [selfUrl]          Base URL of this host's own HTTP server
+ *                                       (index.mjs passes http://127.0.0.1:<port>). Without
+ *                                       it, a theme that becomes active again keeps the pages
+ *                                       it cached while inactive — see purgeStalePages.
+ * @property {(theme: string, tags: string[]) => Promise<void>} [purgeCache]
+ *                                       Transport for that purge. Defaults to
+ *                                       POST <selfUrl>/api/revalidate with the theme named in
+ *                                       the X-Vanblog-Theme header; tests inject a spy.
  */
 
 /**
@@ -83,8 +107,26 @@ export function createThemeHost(options = {}) {
     options.adminDistDir ?? process.env.VANBLOG_ADMIN_DIST_DIR ?? '/build/app/dist';
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
 
+  const selfUrl = (options.selfUrl ?? '').replace(/\/+$/, '');
+  const purgeCache =
+    options.purgeCache ??
+    (async (theme, tags) => {
+      if (!selfUrl) throw new Error('selfUrl is not configured for the theme host');
+      const r = await fetch(`${selfUrl}/api/revalidate`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', [PURGE_TARGET_HEADER]: theme },
+        body: JSON.stringify({ tags }),
+        signal: AbortSignal.timeout(PURGE_TIMEOUT_MS),
+      });
+      if (!r.ok) throw new Error(`POST /api/revalidate → HTTP ${r.status}`);
+    });
+
   /** @type {Map<string, LoadedTheme>} */
   const registry = new Map();
+  // Themes whose entry.mjs ran in this process. Evicting a theme drops it
+  // from the registry, but import() keeps the module (and with it the Astro
+  // instance that owns the page cache), so anything in here may hold a cache.
+  const imported = new Set();
   let activeThemeName = defaultThemeName;
   let adminHandler = null;
   const startTime = Date.now();
@@ -187,8 +229,35 @@ export function createThemeHost(options = {}) {
     if (!handler) {
       throw new Error(`theme '${name}' entry.mjs does not export a handler`);
     }
+    imported.add(name);
 
     return { handler, themeJson, loadedAt: Date.now(), refCount: 0 };
+  }
+
+  /**
+   * Drop the page cache of a theme that is about to become active again.
+   *
+   * While a theme is inactive it keeps the pages it cached, and the
+   * invalidations Go sends (POST /api/revalidate) only reach the active
+   * theme. Those pages can therefore predate edits made in the meantime —
+   * including the full body of a post that has since been made private.
+   *
+   * Must be called before the theme takes traffic, and only for a theme
+   * that already ran in this process (one that never did has an empty
+   * cache). A failure is logged, not fatal: the theme then serves from a
+   * cache that still expires on its own.
+   * @param {string} name
+   */
+  async function purgeStalePages(name) {
+    try {
+      await purgeCache(name, PAGE_CACHE_TAGS);
+      console.log(`[theme-host] purged page cache of '${name}' (tags: ${PAGE_CACHE_TAGS.join(', ')})`);
+    } catch (err) {
+      console.error(
+        `[theme-host] could not purge the page cache of '${name}': pages cached before it went inactive stay served until they expire —`,
+        err?.message ?? err
+      );
+    }
   }
 
   /**
@@ -270,11 +339,17 @@ export function createThemeHost(options = {}) {
 
     console.log(`[theme-host] switching theme: ${activeThemeName} → ${newName}`);
     try {
+      // Whether this theme already ran in this process decides if it has a
+      // cache to purge — read it before loadTheme() records the import.
+      const ranBefore = imported.has(newName);
       if (!registry.has(newName)) {
         const t = await loadTheme(newName);
         registry.set(newName, t);
         evictLRU();
       }
+      // Before it takes traffic. The purge is addressed to this one theme by
+      // header, so it works while the previous theme is still the active one.
+      if (ranBefore) await purgeStalePages(newName);
       activeThemeName = newName;
       console.log(`[theme-host] theme switched to: ${newName}`);
     } catch (err) {
@@ -401,7 +476,14 @@ export function createThemeHost(options = {}) {
       }
 
       // --- All other requests → active theme handler ---
-      const theme = await getActiveHandler();
+      // Except the host's own purge (purgeStalePages), which names its target
+      // theme in a header. Same trust rule as the endpoint it reaches: a
+      // request with X-Forwarded-For came through Caddy, i.e. from outside.
+      const purgeTarget =
+        pathname === '/api/revalidate' && !req.headers?.['x-forwarded-for']
+          ? registry.get(req.headers?.[PURGE_TARGET_HEADER])
+          : undefined;
+      const theme = purgeTarget ?? (await getActiveHandler());
       theme.refCount++;
       try {
         await theme.handler(req, res);

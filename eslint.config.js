@@ -85,6 +85,7 @@ export default [
         console: "readonly",
         Buffer: "readonly",
         __dirname: "readonly",
+        AbortSignal: "readonly",
       },
     },
   },

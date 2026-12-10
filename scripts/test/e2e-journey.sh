@@ -87,6 +87,7 @@ echo "seeded: normal=$NORMAL_ID locked=$LOCKED_ID private=$PRIVATE_ID"
 
 MEDIA_ID="null"
 FRESH_ID="null"
+SWITCH_ID="null"
 E2E_TAG_ID="null"
 E2E_TAG_USER="null"
 INIT_ACTIVE_THEME=$(curl -s "$BASE/__theme_host_health" 2>/dev/null | jq -r '.activeTheme // ""')
@@ -101,7 +102,7 @@ cleanup() {
         -H "Authorization: $(curl -s -X POST "$BASE/api/collections/_superusers/auth-with-password" -H 'Content-Type: application/json' -d "{\"identity\":\"$E2E_ADMIN_EMAIL\",\"password\":\"$PASSWD\"}" | jq -r '.token')" \
         -H 'Content-Type: application/json' -d "{\"activeTheme\":\"$INIT_ACTIVE_THEME\"}" >/dev/null
   fi
-  for id in "$NORMAL_ID" "$LOCKED_ID" "$PRIVATE_ID" "$FRESH_ID"; do
+  for id in "$NORMAL_ID" "$LOCKED_ID" "$PRIVATE_ID" "$FRESH_ID" "$SWITCH_ID"; do
     delete_post "$id"
   done
   if [ -n "$MEDIA_ID" ] && [ "$MEDIA_ID" != "null" ]; then
@@ -154,7 +155,7 @@ FRESH_ID=$(seed '{"title":"E2E-FRESH-MARKER 实时性探针","content":"fresh bo
 FRESH=0
 for i in $(seq 1 10); do
   sleep 1
-  if curl -s "$BASE/" | grep -q 'E2E-FRESH-MARKER'; then FRESH=1; break; fi
+  if grep -q 'E2E-FRESH-MARKER' < <(curl -s "$BASE/"); then FRESH=1; break; fi
 done
 check "[ \"\$FRESH\" = 1 ]" "T7 新建文 ${i}s 内出现在首页(写钩子失效生效)"
 
@@ -185,14 +186,35 @@ wait_theme() { # wait_theme <期望主题> <轮数x2s>
   done
   return 1
 }
+# 切走前让 $ACTIVE 缓存一篇文章的列表和详情——T13 要证明切回后它们不再被端出。
+SWITCH_ID=$(seed '{"title":"E2E-SWITCH-MARKER 切换期间改私密","content":"SECRET-E2E-SWITCH","status":"published","private":false,"pathname":"/e2e-switch","deleted":false}' | jq -r '.id // "null"')
+sleep 2
+curl -s "$BASE/" >/dev/null
+check "curl -s \"$BASE/post/e2e-switch\" | grep -q 'SECRET-E2E-SWITCH'" "T10a 切走前文章公开可读(由 $ACTIVE 渲染并缓存)"
 patch_theme "$OTHER"
 check "wait_theme '$OTHER' 15" "T10 site.activeTheme→$OTHER 经 poll 生效(≤30s)"
-check "curl -s \"$BASE/\" | grep -q \"/themes/$OTHER/_astro/\"" "T10 根路径资产前缀切到 $OTHER(withBase 生效)"
+if [ "$OTHER" = "base" ]; then
+  # base 是无样式主题:它的页面没有自带的 _astro 资源(构建产物里的 css/js 只属于
+  # pack 页),Astro 7 起不再给这些页面挂多余的样式表。改用 base 布局独有的页脚
+  # 文案确认根路径确实换成了 base 渲染。
+  check "curl -s \"$BASE/\" | grep -q 'Powered by Vanblog'" "T10 根路径由 base 主题渲染(布局页脚标记)"
+else
+  check "curl -s \"$BASE/\" | grep -q \"/themes/$OTHER/_astro/\"" "T10 根路径资产前缀切到 $OTHER(withBase 生效)"
+fi
+# 改私密发生在 $OTHER 下:/api/revalidate 只打到当前主题,$ACTIVE 里缓存的首页
+# 和详情页收不到失效。theme host 在主题重新激活前清它的页面缓存(2026-12-09),
+# 否则切回后最长 5 分钟内会端出旧页面,连私密文全文一起。
+curl -s -o /dev/null -X PATCH "$BASE/api/collections/posts/records/$SWITCH_ID" \
+  -H "Authorization: $TOKEN" -H 'Content-Type: application/json' -d '{"private":true}'
 patch_theme "no-such-theme"
 sleep 12
 check "[ \"\$(curl -s \"$BASE/__theme_host_health\" | jq -r '.activeTheme')\" = \"$OTHER\" ]" "T11 切换不存在的主题名:加载失败回退保持原主题"
 patch_theme "$ACTIVE"
 check "wait_theme '$ACTIVE' 15" "T12 切回 $ACTIVE 恢复基线"
+SWITCH_HOME=$(curl -s "$BASE/")
+SWITCH_PAGE=$(curl -s "$BASE/post/e2e-switch")
+check "! echo \"\$SWITCH_HOME\" | grep -q 'E2E-SWITCH-MARKER'" "T13 切回后首页不端出切走前的缓存(切走期间改私密的文章已消失)"
+check "! echo \"\$SWITCH_PAGE\" | grep -q 'SECRET-E2E-SWITCH'" "T13 切回后缓存的详情页不再发出私密文全文"
 
 # ── 6. 媒体 / 编辑器保存管线 / 调色盘 ──
 echo "== 媒体与编辑器 =="

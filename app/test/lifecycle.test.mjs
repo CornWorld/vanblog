@@ -22,7 +22,7 @@
 
 import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -32,7 +32,7 @@ import {
   loadPackMetadata,
   resolvePublicPages,
 } from '../integrations/packs/resolver.mjs';
-import { createThemeHost } from '../src/theme-host/core.mjs';
+import { createThemeHost, PAGE_CACHE_TAGS } from '../src/theme-host/core.mjs';
 
 // ------------------------------------------------------------
 // Hermetic fixtures
@@ -172,6 +172,18 @@ function mockPBFetch(activeTheme) {
   });
 }
 
+// Records every page-cache purge the host asks for. Spread into
+// createThemeHost options alongside `purgeCache`.
+function purgeSpy() {
+  const calls = [];
+  return {
+    calls,
+    purgeCache: async (theme, tags) => {
+      calls.push({ theme, tags });
+    },
+  };
+}
+
 // ------------------------------------------------------------
 // A) Pack lifecycle
 // ------------------------------------------------------------
@@ -273,7 +285,7 @@ describe('theme lifecycle', () => {
 
   it('switching back reuses the cached handler', async () => {
     const { themesDir } = themeFixtureSet();
-    const host = createThemeHost({ themesDir, defaultThemeName: 'alpha' });
+    const host = createThemeHost({ themesDir, defaultThemeName: 'alpha', ...purgeSpy() });
     await host.getActiveHandler();
     await host.switchTheme('beta');
     await host.switchTheme('alpha');
@@ -282,6 +294,169 @@ describe('theme lifecycle', () => {
     assert.match(res.body, /\[ALPHA\]/);
     // alpha + beta stay cached after the round-trip.
     assert.deepEqual(new Set(host.registrySnapshot().loaded), new Set(['alpha', 'beta']));
+  });
+
+  // --- Page cache across a theme switch ---
+  //
+  // Each theme caches pages in its own Astro instance. Invalidations from Go
+  // (POST /api/revalidate) reach the active theme only, so a theme that
+  // becomes active again must drop what it cached before it went inactive.
+
+  it('a theme that never ran here is not purged — it has no cache', async () => {
+    const { themesDir } = themeFixtureSet();
+    const spy = purgeSpy();
+    const host = createThemeHost({ themesDir, defaultThemeName: 'alpha', ...spy });
+    await host.switchTheme('beta');
+    await host.switchTheme('gamma');
+    assert.deepEqual(spy.calls, []);
+  });
+
+  it('switching back to a theme that ran here purges its page cache, for every page tag', async () => {
+    const { themesDir } = themeFixtureSet();
+    const spy = purgeSpy();
+    const host = createThemeHost({ themesDir, defaultThemeName: 'alpha', ...spy });
+    await host.getActiveHandler(); // alpha ran → it has a cache
+    await host.switchTheme('beta'); // first run of beta → nothing to purge
+    assert.deepEqual(spy.calls, []);
+    await host.switchTheme('alpha');
+    assert.deepEqual(spy.calls, [{ theme: 'alpha', tags: [...PAGE_CACHE_TAGS] }]);
+  });
+
+  it('purges even after the theme was evicted: import() keeps its module alive', async () => {
+    const { themesDir } = themeFixtureSet();
+    const spy = purgeSpy();
+    const host = createThemeHost({ themesDir, defaultThemeName: 'alpha', maxLoadedThemes: 2, ...spy });
+    await host.getActiveHandler();
+    await host.switchTheme('beta');
+    await host.switchTheme('gamma'); // caps at 2 → alpha leaves the registry
+    assert.ok(!host.registrySnapshot().loaded.includes('alpha'));
+    await host.switchTheme('alpha');
+    assert.deepEqual(spy.calls.map((c) => c.theme), ['alpha']);
+  });
+
+  it('the previous theme keeps serving until the purge finished', async () => {
+    const { themesDir } = themeFixtureSet();
+    let release;
+    const pending = new Promise((resolve) => {
+      release = resolve;
+    });
+    const host = createThemeHost({ themesDir, defaultThemeName: 'alpha', purgeCache: () => pending });
+    await host.getActiveHandler();
+    await host.switchTheme('beta');
+    let switched = false;
+    const switching = host.switchTheme('alpha').then(() => {
+      switched = true;
+    });
+    await new Promise((resolve) => setImmediate(resolve)); // purge is in flight
+    assert.equal(host.registrySnapshot().activeTheme, 'beta');
+    const res = fakeRes();
+    await host.handleRequest(fakeReq('/'), res);
+    assert.match(res.body, /\[BETA\]/, 'no request may reach alpha before its purge settled');
+    assert.equal(switched, false);
+
+    release();
+    await switching;
+    const after = fakeRes();
+    await host.handleRequest(fakeReq('/'), after);
+    assert.match(after.body, /\[ALPHA\]/);
+  });
+
+  it('a failed purge is logged and does not block the switch', async () => {
+    const { themesDir } = themeFixtureSet();
+    const errors = [];
+    const originalError = console.error;
+    console.error = (...args) => errors.push(args.join(' '));
+    try {
+      const host = createThemeHost({
+        themesDir,
+        defaultThemeName: 'alpha',
+        purgeCache: async () => {
+          throw new Error('POST /api/revalidate → HTTP 404');
+        },
+      });
+      await host.getActiveHandler();
+      await host.switchTheme('beta');
+      await host.switchTheme('alpha');
+      assert.equal(host.registrySnapshot().activeTheme, 'alpha');
+      const res = fakeRes();
+      await host.handleRequest(fakeReq('/'), res);
+      assert.match(res.body, /\[ALPHA\]/);
+    } finally {
+      console.error = originalError;
+    }
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /could not purge the page cache of 'alpha'/);
+    assert.match(errors[0], /HTTP 404/);
+  });
+
+  it('without selfUrl a needed purge is reported, not attempted', async () => {
+    const { themesDir } = themeFixtureSet();
+    const originalFetch = globalThis.fetch;
+    let fetched = 0;
+    globalThis.fetch = async () => {
+      fetched++;
+      throw new Error('must not be called');
+    };
+    const errors = [];
+    const originalError = console.error;
+    console.error = (...args) => errors.push(args.join(' '));
+    try {
+      const host = createThemeHost({ themesDir, defaultThemeName: 'alpha', fetchImpl: mockPBFetch('alpha') });
+      await host.getActiveHandler();
+      await host.switchTheme('beta');
+      await host.switchTheme('alpha');
+    } finally {
+      globalThis.fetch = originalFetch;
+      console.error = originalError;
+    }
+    assert.equal(fetched, 0, 'no network from a host that was not given its own address');
+    assert.match(errors[0] ?? '', /selfUrl is not configured/);
+  });
+
+  it('a purge request reaches the theme named in the header — loopback only', async () => {
+    const { themesDir } = themeFixtureSet();
+    const host = createThemeHost({ themesDir, defaultThemeName: 'alpha', ...purgeSpy() });
+    await host.switchTheme('beta');
+    await host.switchTheme('alpha'); // alpha active, both loaded
+
+    const targeted = fakeRes();
+    await host.handleRequest(
+      { url: '/api/revalidate', method: 'POST', headers: { 'x-vanblog-theme': 'beta' } },
+      targeted
+    );
+    assert.match(targeted.body, /\[BETA\]\/api\/revalidate/);
+
+    // Through Caddy (X-Forwarded-For present) the header is ignored.
+    const external = fakeRes();
+    await host.handleRequest(
+      { url: '/api/revalidate', method: 'POST', headers: { 'x-vanblog-theme': 'beta', 'x-forwarded-for': '203.0.113.9' } },
+      external
+    );
+    assert.match(external.body, /\[ALPHA\]\/api\/revalidate/);
+
+    // An unknown target, or another path, is an ordinary request.
+    for (const req of [
+      { url: '/api/revalidate', method: 'POST', headers: { 'x-vanblog-theme': 'nope' } },
+      { url: '/', headers: { 'x-vanblog-theme': 'beta' } },
+    ]) {
+      const res = fakeRes();
+      await host.handleRequest(req, res);
+      assert.match(res.body, /\[ALPHA\]/);
+    }
+  });
+
+  it('every tag the shared routeRules can attach is purged', () => {
+    const source = readFileSync(new URL('../../themes/shared-config.mjs', import.meta.url), 'utf8');
+    const tags = new Set(
+      [...source.matchAll(/tags:\s*\[([^\]]*)\]/g)]
+        .flatMap((match) => match[1].split(','))
+        .map((tag) => tag.trim().replace(/['"]/g, ''))
+        .filter(Boolean)
+    );
+    assert.ok(tags.size > 0, 'no tags found in themes/shared-config.mjs — did the routeRules move?');
+    for (const tag of tags) {
+      assert.ok(PAGE_CACHE_TAGS.includes(tag), `routeRules tag "${tag}" survives a theme switch`);
+    }
   });
 
   it('LRU eviction caps the number of loaded handlers', async () => {
@@ -444,12 +619,16 @@ describe('theme degradation edge cases', () => {
   it('declared vanblogCompatibility major mismatch refuses the load', async () => {
     const { themesDir } = themeFixtureSet();
     writeTheme(themesDir, 'future', 'FUTURE', { vanblogCompatibility: '^99' });
-    writeTheme(themesDir, 'matching', 'MATCH', { vanblogCompatibility: '^1' });
+    writeTheme(themesDir, 'previous', 'PREVIOUS', { vanblogCompatibility: '^1' });
+    writeTheme(themesDir, 'matching', 'MATCH', { vanblogCompatibility: '^2' });
     const host = createThemeHost({ themesDir, defaultThemeName: 'alpha' });
 
     await assert.rejects(() => host.loadTheme('future'), /vanblogCompatibility/);
     await host.switchTheme('future');
     assert.equal(host.registrySnapshot().activeTheme, 'alpha', 'must stay on current theme');
+
+    // A theme built for the previous contract generation (Astro 6) is refused the same way.
+    await assert.rejects(() => host.loadTheme('previous'), /vanblogCompatibility/);
 
     // A matching declaration (and an absent one) still loads.
     await host.switchTheme('matching');
