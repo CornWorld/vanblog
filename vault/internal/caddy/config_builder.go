@@ -396,14 +396,7 @@ func buildFullRouteTable(opts BuildOpts, userRules []UserRule) ([]caddyadmin.Rou
 	}
 	routes := make([]caddyadmin.Route, 0, 3+len(rules)+1)
 	routes = append(routes,
-		caddyadmin.Route{
-			ID:    systemAPIRouteID,
-			Match: []caddyadmin.MatchRule{{Path: append([]string{"/api/*"}, feedRootPaths...)}},
-			Handle: []caddyadmin.Handler{{
-				Handler:   "reverse_proxy",
-				Upstreams: []caddyadmin.Upstream{{Dial: pbAPIHost}},
-			}},
-		},
+		pbAPIRoute(systemAPIRouteID),
 		caddyadmin.Route{
 			ID:    systemAdminRouteID,
 			Match: []caddyadmin.MatchRule{{Path: []string{"/_/*"}}},
@@ -449,6 +442,36 @@ func buildFullRouteTable(opts BuildOpts, userRules []UserRule) ([]caddyadmin.Rou
 	return routes, nil
 }
 
+// pbAPIRoute builds the route that reverse-proxies the PocketBase API (plus
+// the root feed aliases). pb sends its JSON without a Cache-Control header, so
+// a CDN in front running a "cache everything" rule would be free to store
+// replies that differ by caller — an authenticated admin's list next to an
+// anonymous one. JSON is therefore marked no-store here. The header op is
+// deferred and gated on the response's Content-Type, so whatever pb stamps
+// itself (files, realtime) and the non-JSON endpoints (feed, palette.css) pass
+// through untouched.
+func pbAPIRoute(id string) caddyadmin.Route {
+	return caddyadmin.Route{
+		ID:    id,
+		Match: []caddyadmin.MatchRule{{Path: append([]string{"/api/*"}, feedRootPaths...)}},
+		Handle: []caddyadmin.Handler{
+			{
+				Handler: "headers",
+				Headers: &caddyadmin.HeaderPolicy{
+					Response: &caddyadmin.HeaderOps{
+						Deferred: true,
+						Require: &caddyadmin.ResponseMatcher{
+							Headers: map[string][]string{"Content-Type": {"application/json*"}},
+						},
+						Set: map[string][]string{"Cache-Control": {CacheNoStore}},
+					},
+				},
+			},
+			{Handler: "reverse_proxy", Upstreams: []caddyadmin.Upstream{{Dial: pbAPIHost}}},
+		},
+	}
+}
+
 // buildManagementServerRoutes returns the :8080 server definition shared by
 // both bootstrap and full configs. It proxies /api/* and /_/* to pb (so the
 // admin UI / API work even during maintenance mode), serves the same static
@@ -456,13 +479,7 @@ func buildFullRouteTable(opts BuildOpts, userRules []UserRule) ([]caddyadmin.Rou
 // load in recovery mode), and everything else to Astro.
 func buildManagementServerRoutes(opts BuildOpts) *caddyadmin.Server {
 	routes := []caddyadmin.Route{
-		{
-			Match: []caddyadmin.MatchRule{{Path: append([]string{"/api/*"}, feedRootPaths...)}},
-			Handle: []caddyadmin.Handler{{
-				Handler:   "reverse_proxy",
-				Upstreams: []caddyadmin.Upstream{{Dial: pbAPIHost}},
-			}},
-		},
+		pbAPIRoute(""),
 		{
 			Match: []caddyadmin.MatchRule{{Path: []string{"/_/*"}}},
 			Handle: []caddyadmin.Handler{{

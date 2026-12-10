@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -179,8 +180,9 @@ func TestBuildBootstrapConfigServers(t *testing.T) {
 	if len(mgmt) != 4 {
 		t.Fatalf("srv_mgmt should have 4 routes, got %d", len(mgmt))
 	}
-	if mgmt[0].Handle[0].Upstreams[0].Dial != "127.0.0.1:8090" {
-		t.Errorf("srv_mgmt[0] should dial pb, got %s", mgmt[0].Handle[0].Upstreams[0].Dial)
+	// srv_mgmt[0] = [headers(JSON → no-store), reverse_proxy → pb]
+	if mgmt[0].Handle[1].Upstreams[0].Dial != "127.0.0.1:8090" {
+		t.Errorf("srv_mgmt[0] should dial pb, got %s", mgmt[0].Handle[1].Upstreams[0].Dial)
 	}
 	if mgmt[2].Handle[0].Upstreams[0].Dial != "127.0.0.1:8090" {
 		t.Errorf("srv_mgmt[2] (pack-static) should dial pb, got %s", mgmt[2].Handle[0].Upstreams[0].Dial)
@@ -234,8 +236,8 @@ func TestBuildFullConfig(t *testing.T) {
 		t.Fatalf("expected 10 routes on srv_https, got %d", len(srvHTTPS))
 	}
 
-	// 1. System API.
-	if srvHTTPS[0].ID != systemAPIRouteID || srvHTTPS[0].Handle[0].Upstreams[0].Dial != "127.0.0.1:8090" {
+	// 1. System API: [headers(JSON → no-store), reverse_proxy → pb].
+	if srvHTTPS[0].ID != systemAPIRouteID || srvHTTPS[0].Handle[1].Upstreams[0].Dial != "127.0.0.1:8090" {
 		t.Errorf("[0] system api mismatch: %+v", srvHTTPS[0])
 	}
 	if matchPaths(srvHTTPS[0])[0] != "/api/*" {
@@ -310,6 +312,55 @@ func TestBuildFullConfig(t *testing.T) {
 	}
 	if srvHTTPS[9].Handle[0].Upstreams[0].Dial != "127.0.0.1:4321" {
 		t.Errorf("[9] fallback dial mismatch: %s", srvHTTPS[9].Handle[0].Upstreams[0].Dial)
+	}
+}
+
+// The pb API route marks JSON replies no-store (pb sends none itself, so a
+// "cache everything" CDN could store responses that differ by caller) and
+// leaves everything else alone. The public and the management server carry the
+// same chain, and the on-wire shape has to be what Caddy's standalone `headers`
+// handler expects (flattened `response`, not the nested reverse_proxy form).
+func TestPBAPIRouteJSONNoStore(t *testing.T) {
+	pub := pbAPIRoute(systemAPIRouteID)
+	mgmt := pbAPIRoute("")
+	if !reflect.DeepEqual(pub.Handle, mgmt.Handle) {
+		t.Errorf("public and management pb API routes must share the handler chain")
+	}
+	if len(pub.Handle) != 2 || pub.Handle[0].Handler != "headers" || pub.Handle[1].Handler != "reverse_proxy" {
+		t.Fatalf("want [headers, reverse_proxy], got %+v", pub.Handle)
+	}
+	if pub.Handle[1].Upstreams[0].Dial != pbAPIHost {
+		t.Errorf("reverse_proxy should dial pb, got %s", pub.Handle[1].Upstreams[0].Dial)
+	}
+
+	resp := pub.Handle[0].Headers.Response
+	if resp == nil || !resp.Deferred {
+		t.Fatalf("header op must be deferred: it depends on the upstream's Content-Type (%+v)", resp)
+	}
+	if got := resp.Require.Headers["Content-Type"]; !slices.Equal(got, []string{"application/json*"}) {
+		t.Errorf("response matcher should target JSON, got %v", got)
+	}
+	if got := resp.Set["Cache-Control"]; !slices.Equal(got, []string{CacheNoStore}) {
+		t.Errorf("Cache-Control should be set to %q, got %v", CacheNoStore, got)
+	}
+
+	wire, err := json.Marshal(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var route struct {
+		Handle []map[string]json.RawMessage `json:"handle"`
+	}
+	if err := json.Unmarshal(wire, &route); err != nil {
+		t.Fatal(err)
+	}
+	if _, nested := route.Handle[0]["headers"]; nested {
+		t.Errorf("standalone headers handler must not serialize a nested `headers` key: %s", wire)
+	}
+	for _, want := range []string{`"deferred":true`, `"Cache-Control":["no-store"]`, `"Content-Type":["application/json*"]`} {
+		if !strings.Contains(string(route.Handle[0]["response"]), want) {
+			t.Errorf("response ops missing %s: %s", want, route.Handle[0]["response"])
+		}
 	}
 }
 
