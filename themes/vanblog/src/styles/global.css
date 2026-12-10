@@ -5,6 +5,7 @@
 @import "./vendor/zoom.css";
 @import "katex/dist/katex.min.css"; /* rehype-katex 在平台管线(remark-math + rehypeKatex)启用 */
 @import "./vendor/side-bar.css";
+@import "./vendor/site-name-layout.css";
 @import "./vendor/upstream-globals.css";
 @import "./vendor/upstream-var.css";
 @import "./vendor/tip-card.css";
@@ -324,6 +325,12 @@ html.dark {
 .code-wrap-enabled {
   white-space: pre-wrap !important;
   word-break: break-all;
+}
+
+/* ── Markdown 标题:整行可点(点击改 hash,见 BaseLayout 的点击委托),给出手型。
+   .markdown-heading 由平台管线打在标题上;上游给的是 cursor-pointer 工具类,这里换成规则。 ── */
+.markdown-body .markdown-heading {
+  cursor: pointer;
 }
 
 /* ── Mermaid toolbar buttons ── */

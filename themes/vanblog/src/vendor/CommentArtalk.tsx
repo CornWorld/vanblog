@@ -2,8 +2,11 @@
  * SEAM: 评论(唯一刻意分叉)— Waline → Artalk(平台 site.commentsProvider='artalk')。
  * props 形状兼容 Waline/core.tsx({server, path});dark 联动监听平台 darkmodechange
  * 事件(与 src/components/Comments.astro 内联脚本一致)。上游 fix → 对本文件 apply patch。
+ * 2026-12-09:评论数填充搬到 ./commentCount(fillCommentCounts,列表页的 ./CommentCountFiller
+ * 共用),跟进上游 d9087b3e——取到真数之前显示「...」而不是假 0。
  */
 import { useEffect, useRef } from "react";
+import { fillCommentCounts } from "./commentCount";
 
 export default function CommentArtalk(props: {
   server: string;
@@ -35,17 +38,7 @@ export default function CommentArtalk(props: {
     ensureAsset("link", "href");
     const jsUrl = ensureAsset("script", "src");
 
-    // 评论数填充(上游 Waline commentCount({el}) 对应物):填充页内所有
-    // .waline-comment-count[data-path](SubTitle 渲染,首页静态 0,文章页实填)。
-    document.querySelectorAll<HTMLElement>('.waline-comment-count[data-path]').forEach((node) => {
-      const p = node.getAttribute('data-path') || '';
-      fetch(`${server}/api/v2/stats?site=${encodeURIComponent(site)}&path=${encodeURIComponent(p)}`)
-        .then((r) => r.json())
-        .then((j: { comments?: number }) => {
-          if (typeof j.comments === 'number') node.textContent = String(j.comments);
-        })
-        .catch(() => {});
-    });
+    fillCommentCounts(server, site);
 
     const init = () => {
       const Artalk = (window as { Artalk?: unknown }).Artalk; // 外部脚本全局,无类型声明

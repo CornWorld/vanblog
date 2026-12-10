@@ -5,6 +5,8 @@
  * TocMobile 解析 → 服务端 extractHeadings 预计算 items;4) WaLine → CommentArtalk
  * (唯一刻意评论分叉);5) 解锁流:UnLockCard setContent 收服务端消毒 HTML。
  * 其余逻辑逐字。上游 fix → 对本文件 apply patch。
+ * 2026-12-09:评论配置(commentsServer / commentsSite)透传给 SubTitle 与 CommentArtalk——文章页此前漏传
+ * commentsServer(018ee6c2 改解锁流时删掉了),评论组件一直拿到空地址、不渲染,计数恒为 0。
  */
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
@@ -76,6 +78,8 @@ export default function (props: {
   tocItems?: Omit<NavItem, "index">[];
   /** SEAM: Artalk 服务地址(上游 WaLine 自取站点配置) */
   commentsServer?: string;
+  /** SEAM: Artalk 站点名(site.commentsConfig.site,默认 VanBlog) */
+  commentsSite?: string;
   /** SEAM: 服务端注入当前浏览计数(上游 PostViewer 客户端自取) */
   views?: number;
 }) {
@@ -135,6 +139,7 @@ export default function (props: {
           createdAt={props.createdAt}
           catelog={props.catelog}
           enableComment={props.enableComment}
+          commentsConfigured={!!props.commentsServer}
         />
         <div className="text-sm md:text-base  text-gray-600 mt-4 mx-2">
           {props.type == "article" && (
@@ -216,7 +221,11 @@ export default function (props: {
       {/* SEAM: WaLine → CommentArtalk(唯一刻意评论分叉);文章级 pay 打赏
           登记延后(pay 字段平台 posts 表未落,见决策文档对照表) */}
       {props.type != "overview" && (
-        <CommentArtalk server={props.commentsServer || ""} path={props.type == "about" ? "/about" : "/post/" + props.id} />
+        <CommentArtalk
+          server={props.commentsServer || ""}
+          site={props.commentsSite}
+          path={props.type == "about" ? "/about" : "/post/" + props.id}
+        />
       )}
     </div>
   );

@@ -1,12 +1,16 @@
-/* UPSTREAM: packages/website/components/RssButton/index.tsx@4b488500be8100b19772ec00d8315f343a6ac21e
+/* UPSTREAM: packages/website/components/RssButton/index.tsx@81b868f4d568c8accff62b9c35d0e556d1e7970d
  * UPSTREAM: packages/website/components/RssLogo/index.tsx@4b488500be8100b19772ec00d8315f343a6ac21e
  * SEAM: RssLogo 内联进本文件(仅 RssButton 一处消费;上游独立文件,搬运时注意)。
  * react-copy-to-clipboard + toast 反馈原样;/feed.xml 为平台 RSS 路径。
+ * 2026-12-09 跟进到上游 81b868f4(0a467331:外层 div → <button>,键盘可达、带读屏名称;
+ * label/按钮重置类取自 ./navbar/a11y)。
  * 上游 fix → 对本文件 apply patch。
  */
 import { useState, useEffect } from "react";
 import CopyToClipboard from "react-copy-to-clipboard";
 import toast from "react-hot-toast";
+// SEAM(vendor-import-paths)
+import { HEADER_ACTION_LABELS, ICON_ACTION_BUTTON_CLASS } from "./navbar/a11y";
 
 /** 上游 RssLogo/index.tsx 原样。 */
 function RssLogo(props: { size: number }) {
@@ -34,24 +38,26 @@ export default function RssButton(props: { showAdminButton: boolean }) {
     setUrl(`${location.protocol}//${location.host}/feed.xml`);
   }, [setUrl]);
   return (
-    <div
-      title="RSS 订阅"
-      className={`flex items-center  justify-center cursor-pointer hover:scale-125 transform transition-all ${
-        props.showAdminButton ? "mr-4 md:mr-6 lg:mr-2 " : "mr-4 md:mr-4 lg:mr-4"
-      }`}
+    <CopyToClipboard
+      text={url}
+      onCopy={() => {
+        toast.success("已复制 RSS 订阅地址到剪切板！", {
+          className: "toast",
+        });
+      }}
     >
-      <CopyToClipboard
-        text={url}
-        onCopy={() => {
-          toast.success("已复制 RSS 订阅地址到剪切板！", {
-            className: "toast",
-          });
-        }}
+      <button
+        type="button"
+        title={HEADER_ACTION_LABELS.rss}
+        aria-label={HEADER_ACTION_LABELS.rss}
+        className={`${ICON_ACTION_BUTTON_CLASS} flex items-center  justify-center cursor-pointer hover:scale-125 transform transition-all ${
+          props.showAdminButton ? "mr-4 md:mr-6 lg:mr-2 " : "mr-4 md:mr-4 lg:mr-4"
+        }`}
       >
-        <div className="dark:text-dark text-gray-600">
+        <span className="dark:text-dark text-gray-600" aria-hidden="true">
           <RssLogo size={20} />
-        </div>
-      </CopyToClipboard>
-    </div>
+        </span>
+      </button>
+    </CopyToClipboard>
   );
 }

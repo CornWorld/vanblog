@@ -1,51 +1,128 @@
-/* UPSTREAM: packages/website/components/SearchCard/index.tsx@4b488500be8100b19772ec00d8315f343a6ac21e
+/* UPSTREAM: packages/website/components/SearchCard/index.tsx@81b868f4d568c8accff62b9c35d0e556d1e7970d
+ * UPSTREAM: packages/website/components/SearchCard/a11y.ts@81b868f4d568c8accff62b9c35d0e556d1e7970d
  * SEAM: 数据层 — searchArticles → seams/search.ts(平台 /api/vanblog/search);
  * ArticleList/KeyCard 为本目录 vendor 件。⌘K/Esc 监听、500ms 防抖、状态文案、
- * 缩放进出动画全部上游原样。上游 fix → 对本文件 apply patch。
+ * 缩放进出动画、弹窗键盘(Tab 循环 / ↑↓ 在结果间移动 / 清除按钮)全部上游原样。
+ * 2026-12-09 跟进到上游 81b868f4(c15efc25 iOS Safari 点搜索聚焦输入框:经 forwardRef
+ * handle 在用户手势同一轮里 reveal + focus / 13ff92b2 type=search 与 Safari 属性、清除按钮
+ * 去掉 scale 动画 / 42a5ea69 弹窗键盘可达);纯逻辑在 ./searchcard/a11y.ts。
+ * 另有一行 eslint 指令(renderResult 里的 no-useless-assignment),代码不动。
+ * 上游 fix → 对本文件 apply patch。
  */
-import { useEffect, useMemo, useRef, useState } from "react";
-// 搜索防抖:输入停 500ms 再发请求,新输入取消旧计时。
-// (原用 react-use 的 useDebounce;CJS 包的 named export 在 Node ESM
-// 命名空间导入下解析不出——三轮导入写法均无法在 SSR 运行时稳定,
-// 组件仅此一处用该库,直接内联替掉依赖。)
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { searchArticles } from "./seams/search";
 import type { SearchHit } from "./seams/search";
 import ArticleList from "./ArticleList";
 import KeyCard from "./KeyCard";
+import {
+  SEARCH_CLEAR_BUTTON_CLASS,
+  SEARCH_CLEAR_LABEL,
+  SEARCH_DIALOG_INPUT_ATTR,
+  SEARCH_DIALOG_LABEL,
+  SEARCH_ICON_STROKE_WIDTH,
+  SEARCH_INPUT_CLASS,
+  SEARCH_INPUT_LABEL,
+  SEARCH_RESULT_ATTR,
+  SEARCH_RESULTS_LABEL,
+  describeSearchDialog,
+  focusSearchDialogInput,
+  handleSearchDialogKeyDown,
+  handleSearchShortcutKeyDown,
+  openSearchFromUserGesture,
+} from "./searchcard/a11y"; // SEAM(vendor-import-paths)
 
-export default function SearchCard(props: {
-  visible: boolean;
-  setVisible: (v: boolean) => void;
-  openArticleLinksInNewWindow: boolean;
-}) {
+export type SearchCardHandle = {
+  openFromUserGesture: () => boolean;
+};
+
+const SearchCard = forwardRef<
+  SearchCardHandle,
+  {
+    visible: boolean;
+    setVisible: (v: boolean) => void;
+    openArticleLinksInNewWindow: boolean;
+  }
+>(function SearchCard(props, ref) {
   const [result, setResult] = useState<SearchHit[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
   const [typing, setTyping] = useState(false);
-  const innerRef = useRef(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const innerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const visibleRef = useRef(props.visible);
+  const setVisibleRef = useRef(props.setVisible);
+  visibleRef.current = props.visible;
+  setVisibleRef.current = props.setVisible;
+
+  const closeSearch = () => {
+    document.body.style.overflow = "auto";
+    setVisibleRef.current(false);
+  };
+
+  const openFromUserGesture = () =>
+    openSearchFromUserGesture({
+      overlay: overlayRef.current,
+      dialog: innerRef.current,
+      input: inputRef.current,
+      setVisible: (v) => setVisibleRef.current(v),
+      setBodyOverflow: (overflow) => {
+        document.body.style.overflow = overflow;
+      },
+    });
+
+  useImperativeHandle(ref, () => ({
+    openFromUserGesture,
+  }));
+
+  const openSearch = () => {
+    openFromUserGesture();
+  };
 
   useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      const shortcut = handleSearchShortcutKeyDown({
+        key: ev.key,
+        ctrlKey: ev.ctrlKey,
+        metaKey: ev.metaKey,
+        visible: visibleRef.current,
+        preventDefault: () => ev.preventDefault(),
+        onOpen: openSearch,
+        onClose: closeSearch,
+      });
+      if (shortcut) return;
+      if (!visibleRef.current || !innerRef.current) return;
+      handleSearchDialogKeyDown({
+        key: ev.key,
+        shiftKey: ev.shiftKey,
+        visible: true,
+        currentTarget: innerRef.current,
+        target: ev.target,
+        preventDefault: () => ev.preventDefault(),
+      });
+    };
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
   }, []);
-  const onKeyDown = (ev: KeyboardEvent) => {
-    if (ev.key == "Escape") {
-      props.setVisible(false);
-      ev.preventDefault();
-      document.body.style.overflow = "auto";
+
+  useLayoutEffect(() => {
+    if (props.visible) {
+      focusSearchDialogInput({
+        querySelector: (selector) =>
+          innerRef.current?.querySelector(selector) ?? inputRef.current,
+      });
     }
-    if (ev.ctrlKey == true || ev.metaKey == true) {
-      if (ev.key.toLocaleLowerCase() == "k") {
-        props.setVisible(true);
-        ev.preventDefault();
-        document.body.style.overflow = "hidden";
-      }
-    }
-    return false;
-  };
+  }, [props.visible]);
   const onSearch = async (search: string) => {
     setTyping(false);
     setLoading(true);
@@ -53,6 +130,11 @@ export default function SearchCard(props: {
     setResult(resultFromServer);
     setLoading(false);
   };
+  // SEAM(inline-debounce)
+  // 搜索防抖:输入停 500ms 再发请求,新输入取消旧计时。
+  // (上游用 react-use 的 useDebounce;CJS 包的 named export 在 Node ESM
+  // 命名空间导入下解析不出——三轮导入写法均无法在 SSR 运行时稳定,
+  // 组件仅此一处用该库,直接内联替掉依赖。)
   useEffect(() => {
     if (search.trim() === "") return;
     const t = setTimeout(() => onSearch(search), 500);
@@ -63,7 +145,8 @@ export default function SearchCard(props: {
     return search.trim() !== "";
   }, [search]);
   const renderResult = () => {
-    let text: string;
+    // eslint-disable-next-line no-useless-assignment -- 上游原样(每条分支都会重新赋值)
+    let text = "";
     if (loading) {
       text = "搜索中...";
     } else {
@@ -89,11 +172,9 @@ export default function SearchCard(props: {
           <ArticleList
             showYear={true}
             articles={result}
+            itemAttr={SEARCH_RESULT_ATTR}
             openArticleLinksInNewWindow={props.openArticleLinksInNewWindow}
-            onClick={() => {
-              props.setVisible(false);
-              document.body.style.overflow = "auto";
-            }}
+            onClick={closeSearch}
           ></ArticleList>
         </div>
       );
@@ -108,6 +189,7 @@ export default function SearchCard(props: {
 
   return (
     <div
+      ref={overlayRef}
       className="fixed w-full h-full top-0 left-0 right-0 bottom-0  justify-center items-center flex"
       style={{
         zIndex: 100,
@@ -116,16 +198,18 @@ export default function SearchCard(props: {
       }}
       onClick={(ev) => {
         if (innerRef.current) {
-          if (!(innerRef.current as Node).contains(ev.target as Node)) {
-            // 外
-            document.body.style.overflow = "auto";
-            props.setVisible(false);
+          if (!innerRef.current.contains(ev.target as Node)) {
+            closeSearch();
           }
         }
       }}
     >
       <div
         ref={innerRef}
+        role={describeSearchDialog().role}
+        aria-modal={props.visible}
+        aria-label={SEARCH_DIALOG_LABEL}
+        aria-hidden={!props.visible}
         className="bg-white w-3/4  p-4 rounded-xl card-shadow dark:card-shadow-dark transition-all dark:bg-dark"
         style={{
           minHeight: "280px",
@@ -148,6 +232,10 @@ export default function SearchCard(props: {
             width="24"
             height="24"
             fill="currentColor"
+            stroke="currentColor"
+            strokeWidth={SEARCH_ICON_STROKE_WIDTH}
+            strokeLinejoin="round"
+            aria-hidden="true"
           >
             <path
               d="M789.804097 737.772047 742.865042 784.699846 898.765741 940.600545 945.704796 893.672746Z"
@@ -161,6 +249,15 @@ export default function SearchCard(props: {
           <input
             ref={inputRef}
             value={search}
+            type="search"
+            inputMode="search"
+            enterKeyHint="search"
+            autoComplete="off"
+            spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
+            aria-label={SEARCH_INPUT_LABEL}
+            {...{ [SEARCH_DIALOG_INPUT_ATTR]: "" }}
             onChange={(ev) => {
               setTyping(true);
               setSearch(ev.currentTarget.value);
@@ -168,8 +265,8 @@ export default function SearchCard(props: {
                 setResult([]);
               }
             }}
-            placeholder={"搜索内容"}
-            className="w-full ml-2 text-base "
+            placeholder={SEARCH_INPUT_LABEL}
+            className={`w-full ml-2 text-base ${SEARCH_INPUT_CLASS}`}
             style={{
               height: 32,
               appearance: "none",
@@ -179,14 +276,18 @@ export default function SearchCard(props: {
             }}
           ></input>
 
-          <div
-            className="transition-all transform hover:scale-125 text-gray-600 dark:text-dark"
+          <button
+            type="button"
+            aria-label={SEARCH_CLEAR_LABEL}
+            tabIndex={showClear ? 0 : -1}
+            className={SEARCH_CLEAR_BUTTON_CLASS}
             style={{
               visibility: showClear ? "visible" : "hidden",
             }}
             onClick={() => {
               setSearch("");
               setResult([]);
+              inputRef.current?.focus();
             }}
           >
             <svg
@@ -198,18 +299,20 @@ export default function SearchCard(props: {
               width="20"
               height="20"
               className="cursor-pointer"
+              aria-hidden="true"
             >
               <path
                 d="M512 39.384615C250.092308 39.384615 39.384615 250.092308 39.384615 512s210.707692 472.615385 472.615385 472.615385 472.615385-210.707692 472.615385-472.615385S773.907692 39.384615 512 39.384615z m96.492308 488.369231l153.6 153.6c7.876923 7.876923 7.876923 19.692308 0 27.569231l-55.138462 55.138461c-7.876923 7.876923-19.692308 7.876923-27.569231 0L525.784615 610.461538c-7.876923-7.876923-19.692308-7.876923-27.56923 0l-153.6 153.6c-7.876923 7.876923-19.692308 7.876923-27.569231 0L261.907692 708.923077c-7.876923-7.876923-7.876923-19.692308 0-27.569231l153.6-153.6c7.876923-7.876923 7.876923-19.692308 0-27.569231l-155.56923-155.56923c-7.876923-7.876923-7.876923-19.692308 0-27.569231l55.138461-55.138462c7.876923-7.876923 19.692308-7.876923 27.569231 0l155.569231 155.569231c7.876923 7.876923 19.692308 7.876923 27.56923 0l153.6-153.6c7.876923-7.876923 19.692308-7.876923 27.569231 0l55.138462 55.138462c7.876923 7.876923 7.876923 19.692308 0 27.56923l-153.6 153.6c-5.907692 7.876923-5.907692 19.692308 0 27.569231z"
                 p-id="2259"
               ></path>
             </svg>
-          </div>
+          </button>
           <KeyCard type="esc"></KeyCard>
         </div>
-        <hr className="my-2 border-gray-200 dark:border-hr-dark"></hr>
+        <hr className="my-2 dark:border-hr-dark"></hr>
         <div
           className="dark:text-dark"
+          aria-label={SEARCH_RESULTS_LABEL}
           style={{ maxHeight: 400, overflowY: "auto" }}
         >
           {renderResult()}
@@ -217,4 +320,6 @@ export default function SearchCard(props: {
       </div>
     </div>
   );
-}
+});
+
+export default SearchCard;

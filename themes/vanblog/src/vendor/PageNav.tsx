@@ -1,291 +1,170 @@
-/* UPSTREAM: packages/website/components/PageNav/core.ts@4b488500be8100b19772ec00d8315f343a6ac21e
- * UPSTREAM: packages/website/components/PageNav/index.tsx@4b488500be8100b19772ec00d8315f343a6ac21e
- * UPSTREAM: packages/website/components/PageNav/render.tsx@4b488500be8100b19772ec00d8315f343a6ac21e
- * SEAM: next/link → <a> + withBase(base/more href 统一走主题根);其余逐字。
+/* UPSTREAM: packages/website/components/PageNav/index.tsx@81b868f4d568c8accff62b9c35d0e556d1e7970d
+ * UPSTREAM: packages/website/components/PageNav/render.tsx@81b868f4d568c8accff62b9c35d0e556d1e7970d
+ * SEAM: 1) next/link → <a> + withBase(next-link-to-a);2) useRouter().push → window.location.assign(withBase(href))(router-push-location-assign,MPA 整页导航);
+ * 3) core/classes/a11y/jump 拆在 ./pagenav/(逐字,各有台账条目),本文件 = index.tsx + render.tsx 的渲染合并;
+ * 4) 类型导入加 type、FormEvent → SubmitEvent(逐文件行内锚点);5) 页码直达与左右键导航要水合才生效(上游 Next 页面天然水合):页面侧以 client:idle 挂载;未水合时页码链接照常可点。
  * 上游 fix → 对本文件 apply patch。
  */
+// SEAM(type-only-imports) SEAM(react19-event-types)
+import type { CSSProperties, KeyboardEvent, SubmitEvent } from "react";
+import { useState } from "react";
 import { withBase } from "../lib/base";
+import {
+  PAGE_NAV_ITEM_ATTR,
+  PAGE_NAV_LABEL,
+  describePageNav,
+  handlePageNavKeyDown,
+} from "./pagenav/a11y";
+import type { PageNavNode } from "./pagenav/a11y";
 
-export type PageItemType =
-  | "pre-btn"
-  | "pre-btn-disable"
-  | "next-btn"
-  | "next-btn-disable"
-  | "link"
-  | "link-cur"
-  | "pre-more"
-  | "next-more";
-export interface PageItem {
-  type: PageItemType;
-  href: string;
-  page: number;
-}
-export interface PageNavProps {
-  total: number;
-  current: number;
-  base: string;
-  more: string;
-  pageSize?: number;
-}
-export const calItemList = (props: PageNavProps) => {
-  const res: PageItem[] = [];
-  const pageSize = props.pageSize || 5;
-  const pageNum = Math.ceil(props.total / pageSize);
-  // 计算一个 more 的 href
-  let moreHref = props.current + 5;
-  let lessHref = props.current - 5;
-  if (moreHref > pageNum) {
-    moreHref = pageNum;
-  }
-  if (lessHref < 1) {
-    lessHref = 1;
-  }
-  if (props.current == 1) {
-    // 先计算开始的
-    res.push({
-      type: "pre-btn-disable",
-      href: `${props.base}`,
-      page: 1,
-    });
-  } else {
-    if (props.current - 1 == 1) {
-      res.push({
-        type: "pre-btn",
-        href: `${props.base}`,
-        page: 1,
-      });
-    } else {
-      res.push({
-        type: "pre-btn",
-        href: `${props.more}/${props.current - 1}`,
-        page: props.current - 1,
-      });
-    }
-  }
+import { calItemList, shouldShowPageNav } from "./pagenav/core";
+import type { PageItem, PageNavProps } from "./pagenav/core";
+import {
+  pageNavControlClass,
+  pageNavEllipsisCls,
+  pageNavJumpFormCls,
+  pageNavJumpGoCls,
+  pageNavJumpInputCls,
+  pageNavNumberClass,
+} from "./pagenav/classes";
+import {
+  PAGE_NAV_JUMP_GO_LABEL,
+  PAGE_NAV_JUMP_INPUT_ATTR,
+  PAGE_NAV_JUMP_INPUT_ID,
+  PAGE_NAV_JUMP_INPUT_LABEL,
+  PAGE_NAV_JUMP_LABEL,
+  PAGE_NAV_JUMP_PREFIX,
+  PAGE_NAV_JUMP_UNIT,
+  describePageNavJump,
+  handlePageNavJumpKeyDown,
+  handlePageNavJumpSubmit,
+  shouldShowPageNavJump,
+} from "./pagenav/jump";
 
-  // 根据参数计算出要渲染的列表
-  // 1. 如果页数小于7，那直接都渲染。
-  if (pageNum <= 7) {
-    for (let i = 1; i <= pageNum; i++) {
-      res.push({
-        type: i == props.current ? "link-cur" : "link",
-        href: i == 1 ? `${props.base}` : `${props.more}/${i}`,
-        page: i,
-      });
-    }
-  } else {
-    // 如果前4页, 那就是 xxxx, ... 模式
-    if (props.current <= 4) {
-      for (let i = 1; i <= 3; i++) {
-        res.push({
-          type: i == props.current ? "link-cur" : "link",
-          href: i == 1 ? `${props.base}` : `${props.more}/${i}`,
-          page: i,
-        });
-      }
-      // 加一个item
-
-      res.push({
-        type: props.current == 4 ? "link-cur" : "link",
-        href: `${props.more}/${4}`,
-        page: 4,
-      });
-
-      // 然后一个 。。。
-      res.push({
-        type: "next-more",
-        href: `${props.more}/${moreHref}`,
-        page: moreHref,
-      });
-      // 然后一个 link
-      res.push({
-        type: "link",
-        href: `${props.more}/${pageNum}`,
-        page: pageNum,
-      });
-    }
-    // 倒数4页内，那就是 ....,xxxx 模式
-    else if (pageNum - props.current < 4) {
-      res.push({
-        type: "link",
-        href: `${props.base}`,
-        page: 1,
-      });
-      res.push({
-        type: "pre-more",
-        href: lessHref == 1 ? `${props.base}` : `${props.more}/${lessHref}`,
-        page: lessHref,
-      });
-      // 剩下的4个
-      for (let i = pageNum - 3; i <= pageNum; i++) {
-        res.push({
-          type: i == props.current ? "link-cur" : "link",
-          href: `${props.more}/${i}`,
-          page: i,
-        });
-      }
-    }
-    // 都不是，那就是中间模式
-    else {
-      // 首页
-      res.push({
-        type: "link",
-        href: `${props.base}`,
-        page: 1,
-      });
-      // 前面的 。。。
-      res.push({
-        type: "pre-more",
-        href: lessHref == 1 ? `${props.base}` : `${props.more}/${lessHref}`,
-        page: lessHref,
-      });
-      // 中间的3个
-      res.push({
-        type: "link",
-        href: `${props.more}/${props.current - 1}`,
-        page: props.current - 1,
-      });
-      res.push({
-        type: "link-cur",
-        href: `${props.more}/${props.current}`,
-        page: props.current,
-      });
-      res.push({
-        type: "link",
-        href: `${props.more}/${props.current + 1}`,
-        page: props.current + 1,
-      });
-
-      // 后面的 。。。
-      res.push({
-        type: "next-more",
-        href: `${props.more}/${moreHref}`,
-        page: moreHref,
-      });
-      // 尾页
-      res.push({
-        type: "link",
-        href: `${props.more}/${pageNum}`,
-        page: pageNum,
-      });
-    }
-  }
-  // 增加一个末尾按钮
-  if (props.current == pageNum) {
-    res.push({
-      type: "next-btn-disable",
-      href: `${props.more}/${pageNum}`,
-      page: pageNum,
-    });
-  } else {
-    res.push({
-      type: "next-btn",
-      href: `${props.more}/${props.current + 1}`,
-      page: props.current + 1,
-    });
-  }
-  return res;
-};
-
-
-import type { CSSProperties } from "react";
-const commonCls =
-  "inline-flex justify-center items-center   transition-all text-gray-600";
-const btnCls =
-  "bg-white hover:bg-gray-200 dark:hover:bg-dark-hover dark:hover:pg-text-dark-hover";
 const commonStyle: CSSProperties = {
   height: "28px",
   width: "28px",
   borderRadius: "4px",
   fontSize: "14px",
 };
-const renderLink = (item: PageItem, isCur: boolean) => {
-  return (
-    <a
-      href={withBase(item.href)}
-      key={`LinkItem-${item.page}-${item.type}-${item.href}`}
-    >
-      <div
-        style={commonStyle}
-        className={`${commonCls} ${btnCls}  ${isCur
-          ? "bg-gray-200 dark:bg-dark-hover dark:pg-text-dark-hover"
-          : "dark:bg-dark-1 dark:pg-text-dark "
-          }`}
-      >
-        {item.page}
-      </div>
-    </a>
-  );
-};
-const renderBtn = (item: PageItem, _disable: boolean, isNext: boolean) => {
-  return (
-    <a
-      href={withBase(item.href)}
-      key={`pagenav-btn-${item.page}-${item.href}-${isNext}`}
-    >
-      <div
-        style={commonStyle}
-        className={`${commonCls} dark:bg-dark-1 dark:pg-text-dark  ${btnCls}`}
-      >
-        {isNext ? "›" : "‹"}
-      </div>
-    </a>
-  );
-};
-const renderMore = (item: PageItem, isNext: boolean) => {
-  return (
-    <a
-      href={withBase(item.href)}
-      key={`pagenav-more-${item.page}-${item.href}-${isNext}`}
-    >
-      <div style={commonStyle} className={`dark:pg-text-dark ${commonCls}`}>
-        •••
-      </div>
-    </a>
-  );
-};
 
-export const RenderItemList = (props: { items: PageItem[] }) => {
-  const res: React.ReactElement[] = [];
-  for (const item of props.items) {
-    switch (item.type) {
-      case "link":
-        res.push(renderLink(item, false));
-        break;
-      case "link-cur":
-        res.push(renderLink(item, true));
-        break;
-      case "next-btn":
-        res.push(renderBtn(item, false, true));
-        break;
-      case "next-btn-disable":
-        res.push(renderBtn(item, true, true));
-        break;
-      case "next-more":
-        res.push(renderMore(item, true));
-        break;
-      case "pre-more":
-        res.push(renderMore(item, false));
-        break;
-      case "pre-btn":
-        res.push(renderBtn(item, false, false));
-        break;
-      case "pre-btn-disable":
-        res.push(renderBtn(item, true, false));
-        break;
-    }
+const renderNode = (node: PageNavNode) => {
+  if (node.kind === "ellipsis") {
+    return (
+      <span aria-hidden="true">
+        <div style={commonStyle} className={pageNavEllipsisCls}>
+          {node.content}
+        </div>
+      </span>
+    );
   }
-  return <ul className="space-x-2 text-center">{res}</ul>;
+  if (node.kind === "disabled") {
+    return (
+      <span aria-disabled="true" aria-label={node.ariaLabel}>
+        <div style={commonStyle} className={pageNavControlClass(true)}>
+          {node.content}
+        </div>
+      </span>
+    );
+  }
+  const innerClass =
+    node.type === "link" || node.type === "link-cur"
+      ? pageNavNumberClass(node.type === "link-cur")
+      : pageNavControlClass(false);
+  return (
+    <a
+      href={withBase(node.href as string)}
+      aria-current={node.ariaCurrent}
+      aria-label={node.ariaLabel}
+      {...{ [PAGE_NAV_ITEM_ATTR]: "" }}
+    >
+      <div style={commonStyle} className={innerClass}>
+        {node.content}
+      </div>
+    </a>
+  );
 };
 
+const onPageNavKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+  handlePageNavKeyDown(event);
+};
+
+const PageNavJump = (props: PageNavProps) => {
+  const [raw, setRaw] = useState("");
+  const model = describePageNavJump(props);
+  const go = (href: string) => {
+    // SEAM(router-push-location-assign)
+    window.location.assign(withBase(href));
+  };
+  const onSubmit = (event: SubmitEvent<HTMLFormElement>) => {
+    handlePageNavJumpSubmit(event, raw, props, go);
+  };
+  const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    handlePageNavJumpKeyDown(event, raw, props, go);
+  };
+  return (
+    <form
+      className={pageNavJumpFormCls}
+      aria-label={PAGE_NAV_JUMP_LABEL}
+      noValidate
+      onSubmit={onSubmit}
+    >
+      <label htmlFor={PAGE_NAV_JUMP_INPUT_ID}>{PAGE_NAV_JUMP_PREFIX}</label>
+      <input
+        id={PAGE_NAV_JUMP_INPUT_ID}
+        type="number"
+        min={model.input.min}
+        max={model.input.max}
+        step={model.input.step}
+        inputMode="numeric"
+        aria-label={PAGE_NAV_JUMP_INPUT_LABEL}
+        className={pageNavJumpInputCls}
+        value={raw}
+        onChange={(event) => setRaw(event.target.value)}
+        onKeyDown={onInputKeyDown}
+        {...{ [PAGE_NAV_JUMP_INPUT_ATTR]: "" }}
+      />
+      <span aria-hidden="true">{PAGE_NAV_JUMP_UNIT}</span>
+      <button type="submit" aria-label={PAGE_NAV_JUMP_GO_LABEL} className={pageNavJumpGoCls}>
+        {PAGE_NAV_JUMP_GO_LABEL}
+      </button>
+    </form>
+  );
+};
+
+export const RenderItemList = (props: { items: PageItem[]; jump?: PageNavProps }) => {
+  const nodes = describePageNav(props.items);
+  const jump = props.jump;
+  const showJump =
+    jump != null && shouldShowPageNavJump(jump.total, jump.pageSize);
+  return (
+    <nav aria-label={PAGE_NAV_LABEL} onKeyDown={onPageNavKeyDown}>
+      <div className="inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
+        <ul
+          role="list"
+          className="inline-flex list-none justify-center space-x-2 p-0 m-0 text-center"
+        >
+          {nodes.map((node, index) => (
+            <li
+              key={`pagenav-${node.type}-${node.page}-${index}`}
+              className="inline-flex"
+              aria-hidden={node.ariaHidden || undefined}
+            >
+              {renderNode(node)}
+            </li>
+          ))}
+        </ul>
+        {showJump && jump ? <PageNavJump {...jump} /> : null}
+      </div>
+    </nav>
+  );
+};
 
 export default function (props: PageNavProps) {
-  const pageSize = props?.pageSize || 5;
-  const show = props.total > pageSize;
-  return show ? (
+  return shouldShowPageNav(props.total, props.pageSize) ? (
     <div className="mt-4">
       <div>
-        <RenderItemList items={calItemList(props)}></RenderItemList>
+        <RenderItemList items={calItemList(props)} jump={props}></RenderItemList>
       </div>
     </div>
   ) : (

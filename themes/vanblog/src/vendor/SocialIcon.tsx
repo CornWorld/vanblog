@@ -1,10 +1,13 @@
 /* UPSTREAM: packages/website/components/SocialIcon/index.tsx@4b488500be8100b19772ec00d8315f343a6ac21e
- * SEAM: ThemeContext → html.dark 桥;SocialItem → seams/social;其余逐字。上游 fix → apply patch。
+ * SEAM: ThemeContext → html.dark 桥;SocialItem → seams/social;Popover content 回调参数
+ * 显式标注 PopoverState(react-tiny-popover 8 的类型声明仍引用全局 JSX,@types/react 19
+ * 下参数拿不到上下文类型)。其余逐字。上游 fix → apply patch。
  */
 import { useEffect, useMemo, useState } from "react";
 import type { SocialItem } from "./seams/social";
 import { getIcon } from "./getIcon";
 import { Popover, ArrowContainer } from "react-tiny-popover";
+import type { PopoverState } from "react-tiny-popover";
 import { capitalize } from "./capitalize";
 import ImageBox from "./ImageBox";
 
@@ -68,7 +71,7 @@ export default function (props: { item: SocialItem }) {
           setShow(false);
         }}
         positions={["top", "left"]}
-        content={({ position, childRect, popoverRect }) => {
+        content={({ position, childRect, popoverRect }: PopoverState) => {
           return (
             <ArrowContainer // if you'd like an arrow, you can import the ArrowContainer!
               position={position}

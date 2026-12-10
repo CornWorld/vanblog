@@ -1,4 +1,5 @@
-<!--
+---
+/*
 ⛔ AGENT: DO NOT EDIT THIS BLOCK
 L0 CONTRACT - 前端契约变量（见 .snow/plan/migrate-vanblog-frontend-to-theme-palette.md §模板契约清单）
 页面: 关于
@@ -7,9 +8,7 @@ L0 CONTRACT - 前端契约变量（见 .snow/plan/migrate-vanblog-frontend-to-th
   - site: Site — 站点配置
   - html: string — 渲染后的 Markdown 内容
   - updatedAt: string — 最后更新时间
--->
-
----
+*/
 export const prerender = false;
 
 import BaseLayout from '../layouts/BaseLayout.astro';
@@ -88,6 +87,7 @@ if (content.trim()) {
     customCopyRight={null}
     showDonateInAbout={showDonateInfo}
     commentsServer={lp.commentsServer}
+    commentsSite={lp.commentsSite}
     setContent={() => {}}
   />
 

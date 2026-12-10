@@ -1,8 +1,10 @@
-/* UPSTREAM: packages/website/components/ThemeButton/index.tsx@4b488500be8100b19772ec00d8315f343a6ac21e
- * UPSTREAM: packages/website/components/ThemeButton/core.tsx@4b488500be8100b19772ec00d8315f343a6ac21e
+/* UPSTREAM: packages/website/components/ThemeButton/index.tsx@81b868f4d568c8accff62b9c35d0e556d1e7970d
+ * UPSTREAM: packages/website/components/ThemeButton/core.tsx@81b868f4d568c8accff62b9c35d0e556d1e7970d
  * SEAM: ThemeContext → seams/theme.ts(模块级 store + useRealTheme)。
  * 与上游差异:计时器/持久化并入 seam(上游 core 内联的 setTheme/clearTimer/setTimer),
  * light→dark→auto 切换循环、auto 文案、图标、hasInit 初始化均原样。
+ * 2026-12-09 跟进到上游 81b868f4(0a467331:外层 div → <button>,键盘可达、带读屏名称;
+ * label/按钮重置类取自 ./navbar/a11y)。
  * 上游 fix → 对本文件 apply patch。
  * 偏离(2026-10-04,修「切页图标闪 / palette 与三态错配」):
  *  1) 三枚图标常驻 DOM,可见性由 html[data-theme-mode] 的 CSS 规则驱动
@@ -16,6 +18,8 @@
 import { useLayoutEffect, useRef } from "react";
 import { getPalette } from "@vanblog/sdk/browser";
 import { initTheme, setThemeMode, switchThemeMode, useRealTheme } from "./seams/theme";
+// SEAM(vendor-import-paths)
+import { HEADER_ACTION_LABELS, ICON_ACTION_BUTTON_CLASS } from "./navbar/a11y";
 
 export default function ThemeButton(props: {
   defaultTheme: "auto" | "dark" | "light";
@@ -53,9 +57,12 @@ export default function ThemeButton(props: {
     }
   };
   return (
-    <div
-      className="flex items-center cursor-pointer hover:scale-125 transform transition-all mr-4 ml-4 sm:ml-2 lg:ml-6   "
+    <button
+      type="button"
+      className={`${ICON_ACTION_BUTTON_CLASS} flex items-center cursor-pointer hover:scale-125 transform transition-all mr-4 ml-4 sm:ml-2 lg:ml-6   `}
       onClick={handleSwitch}
+      aria-label={HEADER_ACTION_LABELS.theme}
+      title={HEADER_ACTION_LABELS.theme}
     >
       <div className="tb-icon tb-icon-light dark:text-dark " style={{ height: 20 }} title="亮色模式">
         <svg
@@ -63,7 +70,7 @@ export default function ThemeButton(props: {
           xmlns="http://www.w3.org/2000/svg"
           viewBox="0 0 1024 1024"
           fill="currentColor"
-          aria-label="light icon"
+          aria-hidden="true"
           width={20}
           height={20}
         >
@@ -79,7 +86,7 @@ export default function ThemeButton(props: {
           xmlns="http://www.w3.org/2000/svg"
           viewBox="0 0 1024 1024"
           fill="currentColor"
-          aria-label="dark icon"
+          aria-hidden="true"
           width={20}
           height={20}
         >
@@ -96,11 +103,11 @@ export default function ThemeButton(props: {
           width={20}
           height={20}
           viewBox="0 0 1024 1024"
-          aria-label="auto icon"
+          aria-hidden="true"
         >
           <path d="M512 992C246.92 992 32 777.08 32 512S246.92 32 512 32s480 214.92 480 480-214.92 480-480 480zm0-840c-198.78 0-360 161.22-360 360 0 198.84 161.22 360 360 360s360-161.16 360-360c0-198.78-161.22-360-360-360zm0 660V212c165.72 0 300 134.34 300 300 0 165.72-134.28 300-300 300z"></path>
         </svg>
       </div>
-    </div>
+    </button>
   );
 }

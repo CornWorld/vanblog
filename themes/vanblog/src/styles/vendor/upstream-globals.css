@@ -1,4 +1,4 @@
-/* UPSTREAM: packages/website/styles/globals.css@4b488500be8100b19772ec00d8315f343a6ac21e
+/* UPSTREAM: packages/website/styles/globals.css@81b868f4d568c8accff62b9c35d0e556d1e7970d
  * SEAM: 颜色映射语义 var;@apply 改写为等价普通 CSS(v4 @import 链内不依赖 tailwind
  * 处理顺序)。上游 fix → 对本文件 apply patch。
  */
@@ -36,6 +36,33 @@
 }
 .side-bar-item:hover {
   background: var(--border); /* upstream literal: gray-100 */
+}
+/* 当前项选中态(上游 39644137):@apply text-gray-900 font-medium dark:text-dark-hover 等。
+   灰阶映射语义变量;dark-* 手写类无语义对应,保留 upstream literal。 */
+.nav-item-current {
+  color: var(--text); /* upstream literal: gray-900 */
+  font-weight: 500;
+}
+.dark .nav-item-current {
+  color: rgb(200, 200, 200); /* upstream literal: dark-hover */
+}
+.nav-item-current-fill {
+  background-color: var(--border); /* upstream literal: gray-200 */
+  font-weight: 500;
+  color: var(--text); /* upstream literal: gray-900 */
+}
+.dark .nav-item-current-fill {
+  background-color: #1b1c1f; /* upstream literal: dark-2 */
+  color: rgb(200, 200, 200); /* upstream literal: dark-hover */
+}
+.side-bar-item-current {
+  background-color: var(--border); /* upstream literal: gray-100 */
+  font-weight: 500;
+  color: var(--text); /* upstream literal: gray-900 */
+}
+.dark .side-bar-item-current {
+  background-color: #1b1c1f; /* upstream literal: dark-2 */
+  color: rgb(200, 200, 200); /* upstream literal: dark-hover */
 }
 
 /* ── toast(react-hot-toast className="toast")— 上游 globals.css 172-175 ── */
@@ -162,6 +189,13 @@ a {
   color: rgb(30, 30, 30);
 }
 
+/* 隐藏 type=search 的原生 WebKit 清除钮(上游 13ff92b2):弹窗已有可键盘操作的清除按钮。 */
+.search-dialog-input::-webkit-search-cancel-button,
+.search-dialog-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
 /* ── headroom:导航收放动画 ── */
 .headroom {
   will-change: transform;
@@ -208,6 +242,13 @@ html.platform-mac .key-hint-mac {
 body .ua-link::before {
   bottom: -3px;
 }
+/* 当前项下划线常驻(上游 39644137) */
+.nav-item-current.ua:before {
+  width: 100%;
+  left: 0;
+  right: 0;
+  background: currentColor;
+}
 
 /* ── dark: 变体规则 — 从上游构建产物逐字移植(27 条自定义类;gray-*、
    transition-all 标准件由 Tailwind v4 自行生成)。上游 v3.3.5 会对
@@ -242,8 +283,8 @@ body .ua-link::before {
 
 /* ── code-light/code-dark.css 共有段:代码块包裹内边距与横向滚动 ──
    (hljs token 色不搬 — 高亮为有意分叉,平台 shiki 内联色)
-   结构偏差:上游 wrapper 在 pre 内(React DOM 创建);本主题 SSR 解析安全
-   要求 wrapper 外移到 pre 外(upstreamMarkdown.ts),选择器不再限定 pre 前缀。 */
+   结构偏差:上游 wrapper 在 pre 内(React DOM 创建,不经 HTML 解析);本主题由
+   upstreamMarkdown.ts 把外壳挪到 pre 外,DOM 与上游同构,选择器不限定 pre 前缀。 */
 .markdown-body .code-block-wrapper {
   display: block;
   overflow-x: auto;

@@ -1,4 +1,5 @@
-<!--
+---
+/*
 ⛔ AGENT: DO NOT EDIT THIS BLOCK
 L0 CONTRACT - 前端契约变量（见 .snow/plan/migrate-vanblog-frontend-to-theme-palette.md §模板契约清单）
 页面: 文章详情
@@ -8,9 +9,7 @@ L0 CONTRACT - 前端契约变量（见 .snow/plan/migrate-vanblog-frontend-to-th
   - html: string | null — 渲染后的 Markdown HTML
   - id: string — 文章 ID
   - site: Site — 站点配置
--->
-
----
+*/
 export const prerender = false;
 
 import BaseLayout from '../../layouts/BaseLayout.astro';
@@ -195,6 +194,8 @@ const lp = getPostCardLayoutProps(site);
         pre={prePost ?? undefined}
         next={nextPost ?? undefined}
         enableComment={lp.enableComment}
+        commentsServer={lp.commentsServer}
+        commentsSite={lp.commentsSite}
         setContent={() => location.reload()}
       >
         {/* 正文走 slot:全文 HTML 不进 astro-island props 序列化(此前正文在
@@ -232,13 +233,21 @@ const lp = getPostCardLayoutProps(site);
 
 <script>
   // ── Mermaid: render + export toolbar ──
-  import mermaid from 'mermaid';
-
-  const isDark = () => document.documentElement.classList.contains('dark');
-  mermaid.initialize({ startOnLoad: false, theme: isDark() ? 'dark' : 'default' });
-
   const mermaidCodes = document.querySelectorAll('code.language-mermaid');
   if (mermaidCodes.length > 0) {
+    // mermaid 12 的浏览器下限比站点其余脚本高(Safari 17.4),按需动态加载:
+    // 没有图表的文章页不下载它,旧浏览器也只影响图表本身。
+    const { default: mermaid } = await import('mermaid');
+
+    const isDark = () => document.documentElement.classList.contains('dark');
+    // v12 的默认外观换成了 neo + ELK 布局,这里钉回 11 的经典外观和 dagre 布局。
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: isDark() ? 'dark' : 'default',
+      look: 'classic',
+      layout: 'dagre',
+    });
+
     mermaidCodes.forEach((code) => {
       const wrapper = document.createElement('pre');
       wrapper.className = 'mermaid';

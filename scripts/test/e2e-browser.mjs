@@ -91,8 +91,11 @@ async function gotoClean(url) {
   await page.waitForTimeout(500);
 }
 
-// 主题切换按钮:三个状态 svg 常驻 DOM,仅可见者可点(点击循环 auto→light→dark)
-const themeIcon = page.locator('[aria-label="light icon"]:visible, [aria-label="dark icon"]:visible, [aria-label="auto icon"]:visible').first();
+// 主题切换按钮:上游 0a467331 起是 <button aria-label="切换主题">(此前是带 onClick 的 div,
+// 三个状态 svg 各带 aria-label)。三个 svg 仍常驻 DOM、对辅助技术隐藏,按钮按可访问名定位。
+// 点击循环 auto→light→dark。
+const THEME_BUTTON = 'button[aria-label="切换主题"]';
+const themeIcon = page.locator(`${THEME_BUTTON}:visible`).first();
 async function clickThemeIcon() {
   await themeIcon.click({ timeout: 5000 });
   await page.waitForTimeout(200);
@@ -406,13 +409,12 @@ await assert('N1 下滑 nav 收起,上滑 nav 弹出', async () => {
 console.log('== 主题/调色盘按钮语义 ==');
 await assert('P1 调色盘与明暗切换按钮图标可区分且面板可开', async () => {
   await gotoClean('/');
-  const visibleIconPath = await page.evaluate(() => {
-    const icons = [
-      ...document.querySelectorAll('[aria-label="light icon"], [aria-label="dark icon"], [aria-label="auto icon"]'),
-    ];
-    const vis = icons.find((el) => el.getBoundingClientRect().width > 0);
+  const visibleIconPath = await page.evaluate((selector) => {
+    const buttons = [...document.querySelectorAll(selector)];
+    const btn = buttons.find((el) => el.getBoundingClientRect().width > 0);
+    const vis = [...(btn?.querySelectorAll('svg') ?? [])].find((el) => el.getBoundingClientRect().width > 0);
     return vis?.querySelector('path')?.getAttribute('d')?.slice(0, 60) ?? null;
-  });
+  }, THEME_BUTTON);
   const palettePath = await page.evaluate(() => {
     const btn = [...document.querySelectorAll('button')].find(
       (b) => b.getAttribute('aria-label') === '切换调色盘',

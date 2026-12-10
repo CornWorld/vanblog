@@ -23,8 +23,10 @@ export function sanitizeHtml(html: string): string {
     // Strip event-handler attributes (never emitted by the markdown pipeline).
     .replace(/\s+on[a-z][a-z0-9_]*\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
     // Neutralize script-capable URL schemes in link/embed attributes.
-    .replace(/(\s(?:href|src|xlink:href|action)\s*=\s*)(["'])\s*(?:javascript|vbscript)\s*:[^"'<]*\2/gi, '$1$2#')
-    .replace(/(\s(?:href|src)\s*=\s*)(["'])data\s*:\s*text\s*\/\s*html[^"'<]*\2/gi, '$1$2#')
+    // 替换串保留收尾引号($2):只写 $1$2# 会把引号一起吃掉,
+    // <a href="javascript:...">x</a> 变成 <a href="#>x</a>,属性值吞掉后面的整段标记。
+    .replace(/(\s(?:href|src|xlink:href|action)\s*=\s*)(["'])\s*(?:javascript|vbscript)\s*:[^"'<]*\2/gi, '$1$2#$2')
+    .replace(/(\s(?:href|src)\s*=\s*)(["'])data\s*:\s*text\s*\/\s*html[^"'<]*\2/gi, '$1$2#$2')
     // Remove srcdoc (only meaningful on <iframe>; defense in depth).
     .replace(/\s+srcdoc\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
 }

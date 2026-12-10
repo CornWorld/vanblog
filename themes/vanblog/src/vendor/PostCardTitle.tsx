@@ -1,17 +1,22 @@
-/* UPSTREAM: packages/website/components/PostCard/title.tsx@4b488500be8100b19772ec00d8315f343a6ac21e
+/* UPSTREAM: packages/website/components/PostCard/title.tsx@81b868f4d568c8accff62b9c35d0e556d1e7970d
+ * UPSTREAM: packages/website/utils/countPlaceholder.ts@81b868f4d568c8accff62b9c35d0e556d1e7970d
  * UPSTREAM: packages/website/utils/getArticlePath.ts@4b488500be8100b19772ec00d8315f343a6ac21e
  * UPSTREAM: packages/website/utils/encode.ts@4b488500be8100b19772ec00d8315f343a6ac21e
  * UPSTREAM: packages/website/components/Link/tools.ts@4b488500be8100b19772ec00d8315f343a6ac21e
  * SEAM: 1) next/link → <a> + withBase(平台 /post/{pathname||id});2) utils/encode
  * encodeQuerystring、Link/tools getTarget 内联(逐字符同式);3) utils/auth checkLogin
  * (上游恒 return true)→ showEditButton 由 Astro 服务端鉴权经 props 传入;4) PostViewer
- * → ./Viewer island;5) 评论计数 span 类名/初始 "0"/data-path 逐字保留,文章页由
- * CommentArtalk 按 Artalk stats 填充,首页保持静态 0(上游 WaLine 不挂首页,同)。
+ * → ./Viewer island;5) 评论计数 span 类名/data-path 保留;初始内容:配了评论服务时是
+ * 上游 d9087b3e 的占位「...」(文章页由 CommentArtalk 填,列表页由 ./CommentCountFiller 填),
+ * 没配评论服务时仍是 "0"。
  * 上游 fix → 对本文件 apply patch。
  */
 
 import { withBase } from "../lib/base";
 import Viewer from "./Viewer";
+
+/** 取到真数之前显示的占位(上游 utils/countPlaceholder.ts,d9087b3e)。 */
+const COUNT_LOADING_PLACEHOLDER = "...";
 
 const encodeQuerystring = (s: string) => {
   if (!s) {
@@ -26,7 +31,7 @@ import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import { useMemo } from "react";
 
-// SEAM(2026-09-17): 上游用 dayjs 本地时区格式化日期——SSR(容器 UTC)与
+// SEAM(fixed-utc8-dates): 上游用 dayjs 本地时区格式化日期——SSR(容器 UTC)与
 // 客户端(访客本地)跨时区即文本不一致 → React 水合 #418/#423(生产实锤)。
 // 统一固定偏移 +8(受众时区,亦即上游部署容器的「偶然正确」值),双侧
 // 确定性渲染。vendor 补丁,上游 fix 时对本文件 apply patch。
@@ -95,6 +100,8 @@ export function SubTitle(props: {
   openArticleLinksInNewWindow: boolean;
   /** SEAM: 服务端注入的当前浏览计数(上游 PostViewer 自取 res.viewer) */
   views?: number;
+  /** 配了评论服务:计数取到之前显示「...」;没配评论服务就是 0,没有可取的东西。 */
+  commentsConfigured?: boolean;
 }) {
   const iconSize = "16";
   const iconClass =
@@ -200,7 +207,7 @@ export function SubTitle(props: {
             </svg>
           </span>
           <span className="waline-comment-count" data-path={dataPath}>
-            0
+            {props.commentsConfigured ? COUNT_LOADING_PLACEHOLDER : "0"}
           </span>
         </span>
       )}

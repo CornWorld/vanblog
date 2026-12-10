@@ -12,6 +12,8 @@ import themeMeta from '../../theme.json';
 
 import Footer from '../components/Footer.astro';
 import NavChrome from '../vendor/NavChrome';
+import CommentCountFiller from '../vendor/CommentCountFiller';
+import { getPostCardLayoutProps } from '../lib/layoutProps';
 import BackToTopIsland from '../vendor/BackToTop';
 import ImageZoom from '../vendor/ImageZoom';
 import ToastProviderIsland from '../vendor/ToastProvider';
@@ -45,6 +47,7 @@ const DEFAULT_FAVICON = withBase('/logo.svg');
 
 
 const siteName = site?.siteName || 'Vanblog';
+const cardLayout = getPostCardLayoutProps(site);
 const siteDesc = description || site?.siteDesc || '';
 const baseUrl = site?.baseUrl || '';
 // 上游 Layout `<title>{props.title}</title>` 裸输出:各页传什么渲染什么,
@@ -194,11 +197,13 @@ const paletteTypeMap = buildPaletteTypeMap(palettes.data ?? []);
     {site?.baiduAnalysisId && (
       <script is:inline src={`https://hm.baidu.com/hm.js?${site.baiduAnalysisId}`} async />
     )}
+    {/* GA 推迟到 window load 之后(上游 3802b53f 的 lazyOnload):不抢首屏带宽。
+        ID 走 JSON 转义并替掉 "<",不能带 </script> 出内联脚本块。 */}
     {site?.gaAnalysisId && (
-      <>
-        <script is:inline async src={`https://www.googletagmanager.com/gtag/js?id=${site.gaAnalysisId}`} />
-        <script is:inline set:html={`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${site.gaAnalysisId}');`} />
-      </>
+      <script
+        is:inline
+        set:html={`(function(id){var run=function(){window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config',id);var s=document.createElement('script');s.async=true;s.src='https://www.googletagmanager.com/gtag/js?id='+encodeURIComponent(id);document.head.appendChild(s);};if(document.readyState==='complete'){run();}else{window.addEventListener('load',function(){(window.requestIdleCallback||function(cb){setTimeout(cb,1);})(run);},{once:true});}})(${JSON.stringify(site.gaAnalysisId).replace(/</g, '\u003c')});`}
+      />
     )}
 <!-- Custom head / CSS / Script（原版 CustomLayout，站点后台自定义注入；
          script 放 head 对齐原版 beforeInteractive 语义） -->
@@ -232,8 +237,11 @@ const paletteTypeMap = buildPaletteTypeMap(palettes.data ?? []);
       subMenuOffset={site?.displayOptions?.subMenuOffset || 0}
       openArticleLinksInNewWindow={site?.displayOptions?.openArticleLinksInNewWindow === true}
       sitePalette={effectivePalette || ''}
+      currentPath={Astro.url.pathname}
     />
     <ToastProviderIsland client:load />
+    {/* 列表页文章卡的评论数按 Artalk stats 实填(没配评论服务时不挂) */}
+    {cardLayout.commentsServer && <CommentCountFiller client:idle server={cardLayout.commentsServer} site={cardLayout.commentsSite} />}
     {bannerUrl && <img src={bannerUrl} alt="" class="mx-auto mt-2 max-w-4xl px-4" loading="eager" />}
     <div class="mx-auto lg:px-6 md:py-4 py-2 px-2 md:px-4 text-gray-700">
       <div class="flex mx-auto justify-center">
@@ -247,19 +255,17 @@ const paletteTypeMap = buildPaletteTypeMap(palettes.data ?? []);
       {footerText && <p class="mx-auto max-w-4xl px-4 pb-2 text-center text-xs text-[var(--text-muted)]">{footerText}</p>}
       <Footer site={site} />
     <script>
+      import { copyWithFeedback } from '@vanblog/base/lib/markdown/code-copy';
+
       // ── 全局 markdown 交互委托(上游 bytemd viewerEffect 语义,全页生效)──
       // 代码复制:customCodeBlock btn → 最近 code;标题点击改 hash:headingPlugin。
       // 事件委托覆盖首页概览/分页/文章/关于等全部 markdown 渲染面,island 后水合亦生效。
+      // 取码与 ✓ 反馈在平台 helper 里,和后台编辑器预览、base 主题同一份。
       document.addEventListener('click', (e) => {
         const t = e.target as HTMLElement;
         const btn = t.closest?.('.code-copy-btn');
         if (btn) {
-          const code = btn.closest('.code-block-wrapper')?.querySelector('code')?.textContent;
-          if (!code) return;
-          navigator.clipboard.writeText(code).then(() => {
-            btn.textContent = '✓';
-            setTimeout(() => (btn.textContent = ''), 1200);
-          });
+          copyWithFeedback(btn);
           return;
         }
         const h = t.closest?.('.markdown-heading');

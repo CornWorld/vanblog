@@ -1,8 +1,10 @@
-/* UPSTREAM: packages/website/components/UnLockCard/index.tsx@4b488500be8100b19772ec00d8315f343a6ac21e
+/* UPSTREAM: packages/website/components/UnLockCard/index.tsx@81b868f4d568c8accff62b9c35d0e556d1e7970d
+ * UPSTREAM: packages/website/components/UnLockCard/copy.ts@81b868f4d568c8accff62b9c35d0e556d1e7970d
  * UPSTREAM: packages/website/components/Loading/index.tsx@4b488500be8100b19772ec00d8315f343a6ac21e
  * SEAM: 数据层 — 上游 getArticleByIdOrPathnameWithPassword(SWR/fetch 整篇内容)
  * → seams/unlock.ts unlockPost(POST /api/unlock,服务端渲染消毒后返回 html)。
  * toast 反馈/加载态/输入交互原样。上游 fix → 对本文件 apply patch。
+ * 2026-12-09 跟进上游 81b868f4(20912592:提示文案「文章已解锁」改「文章已加密」,它说的是还没解锁的状态)。
  */
 import { useState } from "react";
 import toast from "react-hot-toast";
@@ -73,7 +75,7 @@ export default function UnLockCard(props: {
       <Loading loading={loading}>
         <div className="mb-2">
           <p className="mb-2 text-gray-600 dark:text-dark ">
-            文章已解锁，请输入密码后查看：
+            文章已加密，请输入密码后查看：
           </p>
           <div className="flex items-center">
             <div className=" bg-gray-100 rounded-md dark:bg-dark-2 overflow-hidden grow">
