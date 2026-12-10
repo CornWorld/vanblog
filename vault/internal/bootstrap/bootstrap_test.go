@@ -8,7 +8,9 @@ package bootstrap
 // which the caddy package already documented as broken.
 
 import (
+	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -198,5 +200,64 @@ func TestErrorsArePlainErrors(t *testing.T) {
 	}
 	if errors.Unwrap(err) != nil {
 		t.Errorf("expected unwrapped error for the already-exists case, got %+v", err)
+	}
+}
+
+func TestArtalkArgs_PinsWorkDir(t *testing.T) {
+	// -w 必须排在子命令前(Artalk 的全局旗标),否则 CLI 会迁到 ~/.local/share/artalk,
+	// 评论库落到卷外。docker/entrypoint.prod.sh 启动 server 时带同一个旗标。
+	got := artalkArgs("/data/artalk", "/data/artalk/artalk.yml", "admin", "--name", "VanBlog")
+	want := []string{"-w", "/data/artalk", "-c", "/data/artalk/artalk.yml", "admin", "--name", "VanBlog"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("artalkArgs = %q, want %q", got, want)
+	}
+
+	// 调用方传入的切片不能被改写
+	cmd := []string{"gen", "config"}
+	_ = artalkArgs("/data/artalk", "/data/artalk/artalk.yml", cmd...)
+	if !reflect.DeepEqual(cmd, []string{"gen", "config"}) {
+		t.Errorf("caller slice mutated: %q", cmd)
+	}
+}
+
+func TestRuntimeCommentsFrom(t *testing.T) {
+	cases := []struct {
+		name     string
+		provider string
+		cfg      string
+		want     runtimeComments
+	}{
+		{"向导写入的配置", "artalk", `{"server":"https://x/comments","site":"VanBlog"}`, runtimeComments{"artalk", "VanBlog"}},
+		{"首尾空白去掉,中文站点名保留", "artalk", `{"site":"  我的博客  "}`, runtimeComments{"artalk", "我的博客"}},
+		{"没配站点名 → 主题的默认值", "artalk", `{}`, runtimeComments{"artalk", "VanBlog"}},
+		{"配置为空串", "artalk", ``, runtimeComments{"artalk", "VanBlog"}},
+		{"配置不是合法 JSON", "artalk", `{not json`, runtimeComments{"artalk", "VanBlog"}},
+		{"provider 原样带出", "disabled", `{"site":"x"}`, runtimeComments{"disabled", "x"}},
+		{`站点名带引号:不带出`, "artalk", `{"site":"a\"b"}`, runtimeComments{"artalk", ""}},
+		{`站点名带反斜杠:不带出`, "artalk", `{"site":"a\\b"}`, runtimeComments{"artalk", ""}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := runtimeCommentsFrom(tc.provider, tc.cfg)
+			if got != tc.want {
+				t.Errorf("runtimeCommentsFrom(%q, %q) = %+v, want %+v", tc.provider, tc.cfg, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRuntimeCommentsJSON(t *testing.T) {
+	// entrypoint 用 sed 从这段 JSON 里取 "site":"…":provider 在前;取不了的 name 整个字段省略
+	// (不能输出空串——空站点名会让 Artalk 建一个无名站点)。
+	b, err := json.Marshal(runtimeCommentsFrom("artalk", `{"site":"VanBlog"}`))
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if string(b) != `{"provider":"artalk","site":"VanBlog"}` {
+		t.Errorf("json = %s", b)
+	}
+	b, _ = json.Marshal(runtimeCommentsFrom("artalk", `{"site":"a\"b"}`))
+	if string(b) != `{"provider":"artalk"}` {
+		t.Errorf("json = %s", b)
 	}
 }

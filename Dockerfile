@@ -18,6 +18,19 @@
 #   - GOPROXY/NPM_MIRROR only invalidate the download layer, not earlier COPY steps.
 #
 
+# --- Stage 0: Workspace manifests only ---
+# The package.json set the image installs: root + sdk + app + every theme.
+# themes/ is copied whole and pruned, so adding themes/<name>/ needs no change
+# here. Without this a new theme reached astro-build with no node_modules of
+# its own and built off whatever the root hoist happened to provide.
+FROM alpine:3.24 AS workspace-manifests
+WORKDIR /build
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc ./
+COPY sdk/package.json ./sdk/package.json
+COPY app/package.json ./app/package.json
+COPY themes/ ./themes/
+RUN find themes -type f ! -name package.json -delete && find themes -type d -empty -delete
+
 # --- Stage 1: Install shared Node workspace dependencies ---
 # Pin Node 24 (current LTS) on Alpine 3.24 — same digest as the old floating
 # node:lts-alpine today, but it can no longer silently jump majors when Node 26
@@ -29,11 +42,9 @@ RUN corepack enable pnpm
 WORKDIR /build
 
 # Keep dependency installation independent from application and model sources.
-COPY package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc ./
-COPY sdk/package.json ./sdk/package.json
-COPY app/package.json ./app/package.json
-COPY themes/base/package.json ./themes/base/package.json
-COPY themes/vanblog/package.json ./themes/vanblog/package.json
+# The manifests stage's output is only package.json files, so source changes
+# don't invalidate this layer.
+COPY --from=workspace-manifests /build/ /build/
 RUN \
     --mount=type=cache,target=/pnpm/store \
     if [ -n "$NPM_MIRROR" ]; then \
@@ -48,9 +59,9 @@ COPY sdk/src/models/ ./sdk/src/models/
 RUN pnpm build:models
 
 # --- Stage 3: Build Go binary (PocketBase + vanblog SDK) ---
-# Pin the Go 1.27 line: PocketBase 0.40.x builds on go1.27 and recommends
-# >=1.27.1 (database/sql + encoding/json/v2 stdlib fixes), so the Go patch
-# floats within 1.27.x to pick up security patches. The Alpine minor is
+# Pin the Go 1.27 line: PocketBase 0.40.x builds on go1.27 and, as of v0.40.6,
+# recommends >= 1.27.3 (net/http and CA-validation security fixes), so the Go
+# patch floats within 1.27.x to pick up security patches. The Alpine minor is
 # pinned because the unversioned "-alpine" tag silently jumps base OS
 # releases (3.23 -> 3.24 happened with the 2026-08 Alpine release); a
 # floating builder base can break "apk add" mid-minor even though the
@@ -182,8 +193,9 @@ COPY hooks/ /build/hooks/
 COPY docker/bootstrap.json /etc/caddy/bootstrap.json
 COPY docker/bootstrap-http-only.json /etc/caddy/bootstrap-http-only.json
 
-# Copy entrypoint
+# Copy entrypoint (+ the bundled-Artalk sidecar script both entrypoints source)
 COPY docker/entrypoint.prod.sh /entrypoint.sh
+COPY docker/artalk-sidecar.sh /usr/local/lib/vanblog/artalk-sidecar.sh
 RUN chmod +x /entrypoint.sh
 
 # Dedicated unprivileged runtime user. The container still STARTS as root
@@ -206,10 +218,13 @@ ENTRYPOINT ["/entrypoint.sh"]
 
 # --- Stage 6: PROD image with bundled Artalk capability ---
 FROM prod AS prod-artalk
-ARG ARTALK_VERSION=v2.10.0
+# Artalk publishes per-arch tarballs (linux_amd64 / linux_arm64); TARGETARCH is
+# set by BuildKit and uses the same naming, so no mapping is needed.
+ARG ARTALK_VERSION=v2.10.1
+ARG TARGETARCH
 RUN apk add --no-cache curl && \
     mkdir -p /tmp/artalk && \
-    curl -fsSL "https://github.com/ArtalkJS/Artalk/releases/download/${ARTALK_VERSION}/artalk_${ARTALK_VERSION}_linux_amd64.tar.gz" -o /tmp/artalk/artalk.tar.gz && \
+    curl -fsSL "https://github.com/ArtalkJS/Artalk/releases/download/${ARTALK_VERSION}/artalk_${ARTALK_VERSION}_linux_${TARGETARCH}.tar.gz" -o /tmp/artalk/artalk.tar.gz && \
     tar -xzf /tmp/artalk/artalk.tar.gz -C /tmp/artalk && \
     find /tmp/artalk -type f -name 'artalk' -exec mv {} /usr/local/bin/artalk \; && \
     chmod +x /usr/local/bin/artalk && \
@@ -243,12 +258,8 @@ WORKDIR /workspace
 # Workspace manifests first, then install: the dependency layer must only
 # rerun when the lockfile/deps change, not when any source file does (a full
 # workspace install is ~6 min). Same pattern as workspace-deps above.
-COPY package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc /workspace/
-COPY sdk/package.json /workspace/sdk/package.json
-COPY app/package.json /workspace/app/package.json
+COPY --from=workspace-manifests /build/ /workspace/
 COPY lab/package.json /workspace/lab/package.json
-COPY themes/base/package.json /workspace/themes/base/package.json
-COPY themes/vanblog/package.json /workspace/themes/vanblog/package.json
 RUN \
     --mount=type=cache,target=/pnpm/store \
     pnpm install --frozen-lockfile --config.store-dir=/pnpm/store
@@ -286,12 +297,8 @@ ARG NPM_MIRROR
 RUN apk add --no-cache npm git && if [ -n "$NPM_MIRROR" ]; then npm config set registry "$NPM_MIRROR"; fi && npm install -g pnpm@latest-10
 RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent
 # Manifests first (see dev stage note): install only reruns on lockfile change.
-COPY package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc /workspace/
-COPY sdk/package.json /workspace/sdk/package.json
-COPY app/package.json /workspace/app/package.json
+COPY --from=workspace-manifests /build/ /workspace/
 COPY lab/package.json /workspace/lab/package.json
-COPY themes/base/package.json /workspace/themes/base/package.json
-COPY themes/vanblog/package.json /workspace/themes/vanblog/package.json
 WORKDIR /workspace
 RUN \
     --mount=type=cache,target=/pnpm/store \

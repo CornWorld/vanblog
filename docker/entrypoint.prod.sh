@@ -11,7 +11,6 @@ set -e
 # Caddy is not the only ingress). Keep 127.0.0.1 for normal prod.
 PB_HTTP="${VANBLOG_PB_BIND:-127.0.0.1:8090}"
 PB_DATA="${VANBLOG_DATA_DIR:-/pb_data}"
-ARTALK_PID=""
 RESTARTING_FLAG="/tmp/vanblog-restarting"
 PB_PID_FILE="/tmp/vanblog-pb.pid"
 
@@ -152,27 +151,11 @@ start_pocketbase() {
 }
 start_pocketbase || exit 1
 
-# 3.5. Start the bundled Artalk only when the persisted site provider is artalk.
-# The prod image may not contain the binary; prod-artalk does.
-if command -v artalk >/dev/null 2>&1; then
-  COMMENTS_PROVIDER=$(wget -q -O - -T 2 "http://127.0.0.1:8090/api/vanblog/runtime/comments" 2>/dev/null || echo '{"provider":"disabled"}')
-  case "$COMMENTS_PROVIDER" in
-    *'"provider":"artalk"'*)
-      echo "[vanblog] starting bundled Artalk (port 23366)..."
-      ARTALK_DIR="/data/artalk"
-      ARTALK_CONFIG="${ARTALK_DIR}/artalk.yml"
-      mkdir -p "$ARTALK_DIR"
-      if [ ! -f "$ARTALK_CONFIG" ]; then
-        echo "[vanblog] Artalk config not found, generating default: $ARTALK_CONFIG"
-        artalk gen config "$ARTALK_CONFIG"
-      fi
-      (cd "$ARTALK_DIR" && exec env ATK_HOST=127.0.0.1 ATK_PORT=23366 artalk -c "$ARTALK_CONFIG" server) &
-      ARTALK_PID=$!
-      wait_for "http://127.0.0.1:23366/" "Artalk" 30 || exit 1
-      ;;
-    *) echo "[vanblog] bundled Artalk is installed but disabled" ;;
-  esac
-fi
+# 3.5. Bundled Artalk sidecar — only when the persisted site provider is
+# artalk, and only in an image that ships the binary (prod-artalk). The block
+# lives in its own file so entrypoint.dev.sh starts it the same way.
+. /usr/local/lib/vanblog/artalk-sidecar.sh
+artalk_start || exit 1
 
 # 4. Start Theme Host (replaces direct Astro SSR)
 DEFAULT_THEME=$(cat /etc/vanblog/default-theme 2>/dev/null || echo "vanblog")

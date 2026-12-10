@@ -2,6 +2,7 @@
 set -e
 
 # Dev entrypoint: PocketBase (API) + Theme Host (SSR frontend) + Caddy (HTTPS + routing)
+# (+ bundled Artalk in the dev-artalk image, same sidecar script as prod)
 #
 # Caddy boots with bootstrap.json, then pb's OnBootstrap hook calls LoadConfig
 # via admin API to inject full routes. Entrypoint is PID 1, Caddy runs in background.
@@ -10,6 +11,8 @@ PB_HTTP="127.0.0.1:8090"
 PB_DATA="${VANBLOG_DATA_DIR:-/pb_data}"
 RESTARTING_FLAG="/tmp/vanblog-restarting"
 PB_PID_FILE="/tmp/vanblog-pb.pid"
+# Artalk sidecar PID; set by artalk-sidecar.sh when the site uses it.
+ARTALK_PID=""
 export VANBLOG_ENTRYPOINT=1
 
 # Go GC tuning: derive GOMEMLIMIT from the cgroup memory limit so the GC
@@ -74,8 +77,8 @@ wait_for() {
 cleanup() {
   echo "[vanblog] shutting down..."
   kill "$MONITOR_PID" 2>/dev/null || true
-  kill $PB_PID $THEME_HOST_PID $CADDY_PID $PI_PROXY_PID 2>/dev/null || true
-  wait $PB_PID $THEME_HOST_PID $CADDY_PID $PI_PROXY_PID 2>/dev/null || true
+  kill $PB_PID $THEME_HOST_PID $CADDY_PID $PI_PROXY_PID ${ARTALK_PID:-} 2>/dev/null || true
+  wait $PB_PID $THEME_HOST_PID $CADDY_PID $PI_PROXY_PID ${ARTALK_PID:-} 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
 trap supervised_restart_pb USR1
@@ -121,7 +124,13 @@ start_pocketbase() {
 }
 start_pocketbase || exit 1
 
-# 3.5. Write agent.env — credentials/navigation for AI agents (Pi/Claude/Cursor).
+# 3.5. Bundled Artalk sidecar (dev-artalk image only, and only when the site
+# provider is artalk). Same script as entrypoint.prod.sh, so the two images
+# cannot drift apart again.
+. /usr/local/lib/vanblog/artalk-sidecar.sh
+artalk_start || exit 1
+
+# 3.6. Write agent.env — credentials/navigation for AI agents (Pi/Claude/Cursor).
 # Agents source /etc/vanblog/agent.env to call pb REST API via @vanblog/sdk.
 # Admin password is NOT embedded here; agents obtain a token via:
 #   POST /api/collections/users/auth-with-password {email,password}
@@ -225,6 +234,7 @@ monitor_children() {
     fi
     if ! kill -0 $THEME_HOST_PID 2>/dev/null; then echo "[vanblog] FATAL: Theme Host died"; exit 1; fi
     if ! kill -0 $PI_PROXY_PID 2>/dev/null; then echo "[vanblog] FATAL: pi model proxy died"; exit 1; fi
+    if [ -n "$ARTALK_PID" ] && ! kill -0 $ARTALK_PID 2>/dev/null; then echo "[vanblog] FATAL: Artalk died"; exit 1; fi
     sleep 5
   done
 }

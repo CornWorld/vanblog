@@ -58,6 +58,10 @@ type SetupReq struct {
 	Comments        SetupComments `json:"comments"`
 }
 
+// artalkDataDir is the bundled Artalk sidecar's directory inside the container
+// (the artalk_data volume).
+const artalkDataDir = "/data/artalk"
+
 // HasAdmin returns true iff at least one record in users has role=admin.
 // This is the single source of truth for "is the system in bootstrap
 // mode?" — inverse of the return value.
@@ -193,7 +197,7 @@ func configureComments(app core.App, req SetupReq, adminEmail string) error {
 			"server": server,
 			"site":   strings.TrimSpace(req.Comments.ArtalkSite),
 		})
-		if err := initializeArtalk("/data/artalk", strings.TrimSpace(req.Comments.ArtalkEmail), req.Comments.ArtalkPassword, strings.TrimSpace(req.Comments.ArtalkSite)); err != nil {
+		if err := initializeArtalk(artalkDataDir, strings.TrimSpace(req.Comments.ArtalkEmail), req.Comments.ArtalkPassword, strings.TrimSpace(req.Comments.ArtalkSite)); err != nil {
 			return err
 		}
 	} else {
@@ -205,22 +209,39 @@ func configureComments(app core.App, req SetupReq, adminEmail string) error {
 	return nil
 }
 
+// initializeArtalk prepares the bundled Artalk sidecar on first setup: the
+// config at <dataDir>/artalk.yml (the path docker/entrypoint.prod.sh starts the
+// server from) and the administrator account from the wizard.
+//
+// Every call passes -w <dataDir>. Without an explicit work dir Artalk 2.9+
+// moves to ~/.local/share/artalk whenever the cwd has no ./data, so the comment
+// db would land in the service user's home, outside the /data/artalk volume.
+// The entrypoint passes the same flag when it starts the server; keep them
+// in sync.
 func initializeArtalk(dataDir, email, password, name string) error {
-	artalkDir := filepath.Join(dataDir, "artalk")
-	configPath := filepath.Join(artalkDir, "artalk.yml")
-	if err := os.MkdirAll(artalkDir, 0o755); err != nil {
+	configPath := filepath.Join(dataDir, "artalk.yml")
+	// The server creates the db directory itself; the admin CLI panics when it is missing.
+	if err := os.MkdirAll(filepath.Join(dataDir, "data"), 0o755); err != nil {
 		return fmt.Errorf("bootstrap: create Artalk data directory: %w", err)
 	}
 	if _, err := os.Stat(configPath); os.IsNotExist(err) {
-		if out, err := exec.Command("artalk", "gen", "config", configPath).CombinedOutput(); err != nil {
+		gen := artalkArgs(dataDir, configPath, "gen", "config", configPath)
+		out, err := exec.Command("artalk", gen...).CombinedOutput()
+		if err != nil {
 			return fmt.Errorf("bootstrap: generate Artalk config: %w (%s)", err, strings.TrimSpace(string(out)))
 		}
 	}
-	args := []string{"-c", configPath, "admin", "--name", name, "--email", email, "--password", password}
-	if out, err := exec.Command("artalk", args...).CombinedOutput(); err != nil {
+	admin := artalkArgs(dataDir, configPath, "admin", "--name", name, "--email", email, "--password", password)
+	if out, err := exec.Command("artalk", admin...).CombinedOutput(); err != nil {
 		return fmt.Errorf("bootstrap: initialize Artalk admin: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// artalkArgs builds argv for one `artalk` CLI call: the work dir and config
+// flags first, then the subcommand.
+func artalkArgs(dataDir, configPath string, cmd ...string) []string {
+	return append([]string{"-w", dataDir, "-c", configPath}, cmd...)
 }
 
 // createSuperuser creates a PB _superusers record with the given email and password.
@@ -276,11 +297,46 @@ func (m *Manager) handleStatus(e *core.RequestEvent) error {
 // the container entrypoint. It intentionally exposes no credentials.
 func (m *Manager) handleRuntimeComments(e *core.RequestEvent) error {
 	siteRec, err := site.Get(m.app)
-	provider := "disabled"
-	if err == nil {
-		provider = siteRec.GetString("commentsProvider")
+	if err != nil {
+		return e.JSON(http.StatusOK, runtimeComments{Provider: "disabled"})
 	}
-	return e.JSON(http.StatusOK, map[string]any{"provider": provider})
+	return e.JSON(http.StatusOK, runtimeCommentsFrom(
+		siteRec.GetString("commentsProvider"),
+		siteRec.GetString("commentsConfig"),
+	))
+}
+
+// runtimeComments is what the container entrypoint needs to start the bundled
+// Artalk sidecar. It carries no credentials.
+type runtimeComments struct {
+	Provider string `json:"provider"`
+	// Site reaches Artalk as ATK_SITE_DEFAULT. Artalk creates its default
+	// site at startup when it is missing, so the name the theme addresses
+	// always exists — the wizard's `artalk admin` only creates the
+	// administrator account.
+	Site string `json:"site,omitempty"`
+}
+
+// defaultArtalkSite is the site name the theme uses when none is configured
+// (getPostCardLayoutProps in themes/vanblog) and the setup form's default.
+const defaultArtalkSite = "VanBlog"
+
+func runtimeCommentsFrom(provider, commentsConfigJSON string) runtimeComments {
+	var cfg struct {
+		Site string `json:"site"`
+	}
+	_ = json.Unmarshal([]byte(commentsConfigJSON), &cfg)
+	name := strings.TrimSpace(cfg.Site)
+	if name == "" {
+		name = defaultArtalkSite
+	}
+	// The entrypoint scrapes the value out of the JSON with sed. A quote or
+	// backslash arrives JSON-escaped there and would name a site that does
+	// not exist, so leave it out and let Artalk's own config default apply.
+	if strings.ContainsAny(name, `"\\`) {
+		name = ""
+	}
+	return runtimeComments{Provider: provider, Site: name}
 }
 
 // handleComplete accepts the first-admin setup form. Refuses once any
