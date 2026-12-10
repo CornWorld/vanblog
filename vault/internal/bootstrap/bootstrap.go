@@ -34,6 +34,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"github.com/cornworld/vanblog/internal/site"
 )
@@ -122,6 +123,12 @@ func CreateFirstAdmin(app core.App, req SetupReq) error {
 		}
 		if len(req.Comments.ArtalkPassword) < 8 {
 			return errors.New("bootstrap: Artalk password must be at least 8 characters")
+		}
+		// 站点名要穿过 JSON 存储、entrypoint 的 sed 抓取与主题请求三方;含引号/反斜杠/
+		// 控制字符时三方取值不一致,Artalk 建不出主题要的站点、评论发不出。此处直接拒,
+		// 用户可改名重试(校验在任何落库之前)。
+		if artalkSiteUnsafe(strings.TrimSpace(req.Comments.ArtalkSite)) {
+			return errors.New("bootstrap: Artalk site name must not contain quotes, backslashes, or control characters")
 		}
 	} else if req.Comments.Provider != "disabled" {
 		return errors.New("bootstrap: unsupported comments provider")
@@ -321,6 +328,13 @@ type runtimeComments struct {
 // (getPostCardLayoutProps in themes/vanblog) and the setup form's default.
 const defaultArtalkSite = "VanBlog"
 
+// artalkSiteUnsafe reports whether a site name would be mangled by the
+// entrypoint's JSON scrape (quotes/backslashes arrive escaped) or carry
+// control characters the three parties would read differently.
+func artalkSiteUnsafe(name string) bool {
+	return strings.ContainsAny(name, `"\\`) || strings.ContainsFunc(name, unicode.IsControl)
+}
+
 func runtimeCommentsFrom(provider, commentsConfigJSON string) runtimeComments {
 	var cfg struct {
 		Site string `json:"site"`
@@ -330,10 +344,12 @@ func runtimeCommentsFrom(provider, commentsConfigJSON string) runtimeComments {
 	if name == "" {
 		name = defaultArtalkSite
 	}
-	// The entrypoint scrapes the value out of the JSON with sed. A quote or
-	// backslash arrives JSON-escaped there and would name a site that does
-	// not exist, so leave it out and let Artalk's own config default apply.
-	if strings.ContainsAny(name, `"\\`) {
+	// The entrypoint scrapes the value out of the JSON with sed. An unsafe
+	// name (see artalkSiteUnsafe) would name a site that does not exist, so
+	// leave it out and let Artalk's own config default apply. Setup-time
+	// validation rejects such names for new installs; this guards configs
+	// stored before that validation existed.
+	if artalkSiteUnsafe(name) {
 		name = ""
 	}
 	return runtimeComments{Provider: provider, Site: name}
