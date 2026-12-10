@@ -3,7 +3,6 @@
 import BaseLayout from '@vanblog/base/layouts/BaseLayout.astro';
 import { renderMarkdown } from '@vanblog/base/lib/markdown/renderer';
 import type { Post } from '@vanblog/sdk';
-import { sanitizeHtml } from '../../lib/sanitizeHtml';
 const pb = Astro.locals.pb;
 const { id } = Astro.params;
 if (!id) return Astro.redirect('/404');
@@ -25,7 +24,7 @@ if (!post) {
 if (post) {
   try {
     const { code } = await renderMarkdown(post.content || '');
-    html = sanitizeHtml(code);
+    html = code;
   } catch {
     html = '';
   }

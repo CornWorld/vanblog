@@ -4,14 +4,13 @@
 // (vault internal/article/unlock.go):服务端读行比对密码(匿名 API 已遮蔽
 // content/password,客户端无从自验),成功后签发 HMAC 签名解锁 cookie
 // (path 限定到 /post/<id>)。本端点只做:转发、平台渲染管线
-// (normalizeMathDelimiters → renderMarkdown → sanitizeHtml)、把 Go 下发的
+// (normalizeMathDelimiters → renderMarkdown)、把 Go 下发的
 // Set-Cookie 中继给浏览器。
 export const prerender = false;
 
 import type { APIRoute } from 'astro';
 import { renderMarkdown } from '@vanblog/base/lib/markdown/renderer';
 import { normalizeMathDelimiters } from '@vanblog/base/lib/markdown/normalizeMathDelimiters';
-import { sanitizeHtml } from '../../lib/sanitizeHtml';
 
 const json = (data: unknown, status: number) =>
   new Response(JSON.stringify(data), {
@@ -71,5 +70,5 @@ export const POST: APIRoute = async ({ locals, request, cookies }) => {
   }
 
   const { code } = await renderMarkdown(normalizeMathDelimiters(content || ''));
-  return json({ html: sanitizeHtml(code) }, 200);
+  return json({ html: code }, 200);
 };

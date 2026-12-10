@@ -16,7 +16,6 @@ import CommentArtalk from '../vendor/CommentArtalk';
 import { renderMarkdown } from '@vanblog/base/lib/markdown/renderer';
 import { upstreamDom } from '../lib/upstreamMarkdown';
 import { getAuthorCardProps } from '../lib/viewModel';
-import { sanitizeHtml } from '../lib/sanitizeHtml';
 import { withBase } from '../lib/base';
 
 const pb = Astro.locals.pb;
@@ -49,7 +48,7 @@ let requireHtml = '';
 if (requireContent.trim()) {
   try {
     const { code } = await renderMarkdown(requireContent);
-    requireHtml = upstreamDom(sanitizeHtml(code));
+    requireHtml = upstreamDom(code);
   } catch (e) {
     console.error('[link] render:', e);
   }

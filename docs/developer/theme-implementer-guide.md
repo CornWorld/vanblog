@@ -429,7 +429,7 @@ admin / login / setup 是 control plane，由**独立的 admin SSR app**（`app/
 </script>
 ```
 
-最少的配套样式（含行号列）见 `themes/base/src/styles/markdown.css`。渲染结果含文章里的原生 HTML（`<iframe>` 等），`set:html` 之前先过一遍消毒。消毒目标归平台管线（2026-12-10 定，未迁移）：当前实现仍在各主题 `src/lib/sanitizeHtml.ts`（以 `themes/vanblog/src/lib/sanitizeHtml.ts` 为准，6 类缺口见 `TODO.md` §1），迁移后改指平台。
+最少的配套样式（含行号列）见 `themes/base/src/styles/markdown.css`。渲染结果含文章里的原生 HTML（`<iframe>` 等），主题**不另行消毒**直接 `set:html`：消毒前提是作者可信——正文由站点管理员/作者在后台撰写，风险面按受信内容处理（2026-12-10 定，删掉此前两主题的正则黑名单实现）。注意 `app/src/loaders/posts.ts` 的 `rendered.html` 同样是未消毒的渲染结果，第三方主题消费时按同一前提对待；将来开放多作者投稿或导入不可信内容时，消毒须重新立项（落点应在平台管线入口而非各主题，别把正则黑名单搬回来）。
 
 ---
 

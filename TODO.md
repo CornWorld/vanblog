@@ -7,8 +7,6 @@
 ## 1. 安全与数据
 
 - [ ] **私有分类不生效（锁定）。** 分类的 private / password 只存在于 schema 和后台勾选框。文章的可见性规则只看文章自己的 `private` 字段，`vault/internal/article/unlock.go`、`visibility.go` 里没有分类这一维，私有分类下的公开文章照常可见。实现形态（规则里关联分类，还是写入时传播到文章）要先定。涉及 `vault/pb_migrations/`。2026-12-10 定向：继续锁定，只标状态。
-- [ ] **HTML 消毒归层已定平台层，迁移未做。** 2026-12-10 定归平台管线（`app/src/lib/markdown/`）：以 `themes/vanblog/src/lib/sanitizeHtml.ts`（对抗样例齐）为底换解析器白名单、收掉 `sanitizeHtml.test.ts` 的 6 缺口，删两主题自备实现与调用点，`base` 的 iframe 口径按 vanblog 放行；编辑器预览同管线自动覆盖。`app/src/lib/**` 禁区，动手前先确认流程（见 §1 下条与迁移批次说明）。
-- [ ] **Markdown 消毒有 6 类已知缺口。** `themes/vanblog/src/lib/sanitizeHtml.ts` 是正则黑名单，对抗样例在 `sanitizeHtml.test.ts` 里用 `test.todo` 登记：斜杠当属性分隔符（`<svg/onload=…>`）、协议名里夹 Tab/换行、不带引号的属性值、HTML 实体编码的协议、`data:text/html` 值里带 `<`、`<style>` 原样保留。黑名单只能越列越长，收口要换成解析器 + 白名单。
 
 ## 2. 发布与运维
 

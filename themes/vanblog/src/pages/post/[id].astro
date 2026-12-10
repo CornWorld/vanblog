@@ -20,7 +20,6 @@ import { isAuthenticated, safe } from '@vanblog/sdk';
 import { renderMarkdown } from '@vanblog/base/lib/markdown/renderer';
 import { normalizeMathDelimiters } from '@vanblog/base/lib/markdown/normalizeMathDelimiters';
 import type { Post } from '@vanblog/sdk';
-import { sanitizeHtml } from '../../lib/sanitizeHtml';
 import { extractHeadings, hasHeadings } from '../../lib/toc';
 import { getPostCardLayoutProps } from '../../lib/layoutProps';
 import { articlePath } from '../../lib/base';
@@ -96,9 +95,9 @@ try {
   // 管理入口即可。
   Astro.response.status = 404;
 }
-// Sanitize the rendered HTML before injecting it into the page.
-// DOM 对齐层:消毒后按上游 bytemd 插件形态重排代码块/标题
-const safeHtml = html !== null ? upstreamDom(sanitizeHtml(html)) : null;
+// DOM 对齐层:按上游 bytemd 插件形态重排代码块/标题。
+// 平台不消毒:正文作者可信(见 theme-implementer-guide §6.5),渲染结果直出。
+const safeHtml = html !== null ? upstreamDom(html) : null;
 
 // 文章含 h2/h3 标题 → 侧栏渲染 Toc（原版 hasToc ? <Toc/> : null）。
 const hasToc = !!safeHtml && hasHeadings(safeHtml);

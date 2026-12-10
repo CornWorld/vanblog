@@ -62,7 +62,8 @@
 ### 修复
 
 - 切回旧主题时端出过期页面：theme host 在主题重新激活时清它的页面缓存。
-- `base` 主题：取不到、未发布、私密的文章页返回真 404；HTML 消毒的替换不再吃掉属性的收尾引号。
+- 不再做 HTML 消毒：删 `base`/`vanblog` 两主题的正则黑名单 `sanitizeHtml` 及其单测与全部调用点，渲染结果直出。定性为作者可信前提（正文由管理员/作者撰写）；将来开放多作者或导入不可信内容须重新立项，落点在平台管线入口。前置结论：唯一 raw HTML 入口是正文 markdown 里的手写原生 HTML（管线 `allowDangerousHtml` + rehypeRaw），`rendered.html` 本就未消毒。
+- `base` 主题：取不到、未发布、私密的文章页返回真 404。
 - `vanblog.sh uninstall` 不再连备份一起删（v1.2.1），带单测 `scripts/test/vanblog-uninstall.test.sh`。
 - Caddy 给 `/api/*` 的 JSON 响应加 `Cache-Control: no-store`，外层 CDN 不会缓存已登录用户的响应。
 - `vendor-sync sync-headers` 对没有 `UPSTREAM:` 行的文件头会写出重复的 `/*`；`metrics` 的漂移敞口连克隆里的远端分支一起数（克隆的 `HEAD` 停在 pinned 时不再恒为 0）；`check` 不再把点开头的本地文件（`.metadata_never_index` 这类）算成孤儿。

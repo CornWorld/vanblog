@@ -81,7 +81,7 @@
 | 评论 | `Waline/core.tsx` | `CommentArtalk.tsx` + `commentCount.ts` | 平台评论是 Artalk;props `{server, path, site}`,dark 联动监听保留;计数走 `stats/page_comment` |
 | Markdown | bytemd Viewer 客户端渲染 | 平台 remark/rehype 构建期渲染 HTML | viewerEffect(TOC/复制/mermaid)原样挂载;bytemd 不搬(SSR 管线同构) |
 
-`unlock.ts`:`unlockPost(id, password)` → `POST /api/unlock` → 200 `{html}`(平台管线渲染、主题侧消毒;消毒迁移平台层为既定目标,未做)/ 401 `{message}`。
+`unlock.ts`:`unlockPost(id, password)` → `POST /api/unlock` → 200 `{html}`(平台管线渲染直出,不消毒——作者可信前提,见 guide §6.5)/ 401 `{message}`。
 
 ## 附带决策
 

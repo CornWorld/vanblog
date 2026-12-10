@@ -15,7 +15,6 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import AuthorCard from '../components/AuthorCard.astro';
 import { renderMarkdown } from '@vanblog/base/lib/markdown/renderer';
 import { getAuthorCardProps } from '../lib/viewModel';
-import { sanitizeHtml } from '../lib/sanitizeHtml';
 
 Astro.cache.set(false);
 
@@ -59,7 +58,7 @@ let html = '';
 if (content.trim()) {
   try {
     const { code } = await renderMarkdown(content);
-    html = upstreamDom(sanitizeHtml(code));
+    html = upstreamDom(code);
   } catch (e) {
     console.error('[about] render:', e);
   }
