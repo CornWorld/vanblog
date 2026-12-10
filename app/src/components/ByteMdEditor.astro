@@ -24,7 +24,7 @@ const { initialContent = '', mediaConfig } = Astro.props
   import { rehypeEnhance } from '../lib/markdown/plugins/rehype-enhance';
   import { rehypeCodeBlock } from '../lib/markdown/plugins/rehype-code-block';
   import { copyWithFeedback } from '../lib/markdown/code-copy';
-  import { remarkContainer } from '../lib/markdown/plugins/remark-container';
+  import { remarkContainer, remarkContainerTitleSpace } from '../lib/markdown/plugins/remark-container';
   import { remarkBareDirective } from '../lib/markdown/plugins/remark-bare-directive';
   import 'katex/dist/katex.css';
   import { getClient } from '@vanblog/sdk/browser';
@@ -177,7 +177,7 @@ const { initialContent = '', mediaConfig } = Astro.props
       // permalink: false——预览里用不上标题永久链接,点了还会改后台页面的 hash。
       { rehype: (p: any) => p.use(rehypeEnhance, { permalink: false }) },
       { rehype: (p: any) => p.use(rehypeCodeBlock), viewerEffect: ({ markdownBody }: any) => bindCopyBtns(markdownBody) },
-      { remark: (p: any) => p.use(remarkDirective).use(remarkContainer).use(remarkBareDirective) },
+      { remark: (p: any) => p.use(remarkContainerTitleSpace).use(remarkDirective).use(remarkContainer).use(remarkBareDirective) },
       { actions: [moreAction, imgAction(), containerAction] },
     ];
 

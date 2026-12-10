@@ -289,11 +289,35 @@ describe('bare directives: 只有名字的行内/叶子指令按原文输出', (
     assert.equal(code.trim(), '<p>前文。</p>\n<p>::备注</p>\n<p>后文。</p>\n<ul>\n<li>::备注</li>\n</ul>\n<blockquote>\n<p>::备注</p>\n</blockquote>');
   });
 
-  it('带内容或属性的指令不归这里管,容器指令照旧', async () => {
-    // 带内容的行内指令平台没有渲染规则,现在渲染成块级 <div>(改之前就是这样);这里只钉「没被还原成文字」。
-    const { code } = await render(':abbr[HTML]{title="HyperText"}\n\n:::tip{title="自定义标题"}\n提示内容。\n:::\n');
-    assert.doesNotMatch(code, /:abbr\[HTML\]/);
-    assert.match(code, /<div>HTML<\/div>/);
+  it('带内容的 ASCII 行内指令渲染为行内 <span>,属性映射,不断段', async () => {
+    const { code } = await render(':::tip{title="自定义标题"}\n提示内容。\n:::\n\n前文 :abbr[HTML]{title="HyperText"} 后文。\n');
     assert.match(code, /<div class="custom-container tip"><p class="custom-container-title tip">自定义标题<\/p><p>提示内容。<\/p><\/div>/);
+    assert.match(code, /<p>前文 <span title="HyperText">HTML<\/span> 后文。<\/p>/);
+    assert.doesNotMatch(code, /<div>HTML<\/div>/);
+  });
+
+  it('容器空格标题写法 :::tip 标题 与 {title=} 等价,代码围栏内不展开', async () => {
+    const { code } = await render(':::warning 自定义标题\n内容。\n:::\n\n```\n:::tip 代码里不动\n```\n');
+    assert.match(code, /<p class="custom-container-title warning">自定义标题<\/p><p>内容。<\/p>/);
+    assert.match(code, /:::tip 代码里不动/);
+  });
+
+  it('冒号后中文词紧跟脚注/链接:整段按原文,不吞内容、不拆链接', async () => {
+    const fn = await render('结论:见[^2]的推论。\n\n[^2]: 脚注正文。\n');
+    assert.match(fn.code, /结论:见\[\^2\]的推论。/);
+    assert.doesNotMatch(fn.code, /<div>\^2<\/div>/);
+    const link = await render('参考:见[这个](https://example.com/x)的结论。\n');
+    assert.match(link.code, /参考:见\[这个\]\(https:\/\/example\.com\/x\)的结论。/);
+  });
+
+  it('空标签/空属性的裸指令保住 [] 与 {}', async () => {
+    const { code } = await render('前文 :name[] 和 :name{} 后文。\n\n::mermaid[]\n');
+    assert.match(code, /<p>前文 :name\[\] 和 :name\{\} 后文。<\/p>/);
+    assert.match(code, /<p>::mermaid\[\]<\/p>/);
+  });
+
+  it('多段冒号时间与 a:b:c 原样输出', async () => {
+    const { code } = await render('时间 12:30:45 出发,链路 a:b:c。\n');
+    assert.equal(code.trim(), '<p>时间 12:30:45 出发,链路 a:b:c。</p>');
   });
 });

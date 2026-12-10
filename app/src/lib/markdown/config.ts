@@ -3,7 +3,7 @@ import { rehypeHeadingIds } from "@astrojs/markdown-remark";
 import remarkDirective from "remark-directive";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
-import { remarkContainer } from "./plugins/remark-container";
+import { remarkContainer, remarkContainerTitleSpace } from "./plugins/remark-container";
 import { remarkBareDirective } from "./plugins/remark-bare-directive";
 import { rehypeEnhance } from "./plugins/rehype-enhance";
 import { rehypeCodeBlock } from "./plugins/rehype-code-block";
@@ -30,6 +30,7 @@ export const sharedMarkdownConfig: AstroMarkdownOptions = {
     themes: { light: "github-light", dark: "github-dark" },
   },
   remarkPlugins: [
+    remarkContainerTitleSpace,
     remarkDirective,
     remarkMath,
     remarkContainer,
