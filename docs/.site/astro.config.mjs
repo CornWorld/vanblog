@@ -3,6 +3,9 @@
 //(SSOT:docs/ 是唯一来源,镜像是构建产物);sidebar 只列用户层,
 // internal/、developer/ 可被正文链接路由到但不进导航。
 import { defineConfig } from 'astro/config';
+// Starlight 渲染 .md 用的 remark/rehype 管线:Astro 7 默认换成了 Sätteri,
+// 下面的 rehype-md-links 是 hast 插件,所以显式选回 unified()。
+import { unified } from '@astrojs/markdown-remark';
 import starlight from '@astrojs/starlight';
 import rehypeMdLinks from './rehype-md-links.mjs';
 
@@ -10,7 +13,7 @@ export default defineConfig({
   site: 'https://docs.vanblog.corn.im',
   trailingSlash: 'always',
   markdown: {
-    rehypePlugins: [rehypeMdLinks],
+    processor: unified({ rehypePlugins: [rehypeMdLinks] }),
   },
   integrations: [
     starlight({

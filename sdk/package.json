@@ -26,11 +26,11 @@
     "test:models:fixtures": "vite build --config models.fixtures.config.mjs && node .tmp/models-fixtures/models.fixtures.cjs; status=$?; rm -rf .tmp/models-fixtures; exit $status"
   },
   "dependencies": {
-    "pocketbase": "^0.26.0",
+    "pocketbase": "^0.29.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {
     "typescript": "^5.7.0",
-    "vite": "^7.3.6"
+    "vite": "^8.4.2"
   }
 }

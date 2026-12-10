@@ -28,10 +28,13 @@ const themeNamePattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 // THEME_COMPAT_VERSION is the host-side theme contract major
 // (docs/internal/theme-host-design.md §10.2 #10: "all installed themes must be built
 // against the host's Astro/contract generation"). A theme.json may declare
-// `vanblogCompatibility` ("^1", "1", "1.x", "*", absent = any); a declared
+// `vanblogCompatibility` ("^2", "2", "2.x", "*", absent = any); a declared
 // major mismatch refuses the load — switchTheme then keeps the current
 // theme serving instead of crashing into an incompatible one.
-export const THEME_COMPAT_VERSION = 1;
+// 2 = built against Astro 7 (host image on @astrojs/node 11). A theme built
+// against Astro 6 imports packages (e.g. `server-destroy`) that no longer
+// exist in the host's node_modules and fails at import time.
+export const THEME_COMPAT_VERSION = 2;
 
 function assertThemeCompatibility(name, themeJson) {
   const range = themeJson?.vanblogCompatibility;

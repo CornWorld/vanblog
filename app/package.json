@@ -10,13 +10,14 @@
     "test:e2e:cache": "node --test test/cache-e2e.test.mjs",
     "test:packs": "node --test integrations/packs/resolver.test.mjs",
     "test:lifecycle": "node --test test/lifecycle.test.mjs",
+    "test:markdown": "node --import ./test/ts-hooks.mjs --test test/markdown.test.mjs",
     "test:themes": "node --test integrations/themes/index.test.mjs",
     "check": "astro check"
   },
   "dependencies": {
     "@astrojs/markdown-remark": "^7.2.0",
-    "@astrojs/mdx": "^5.0.0",
-    "@astrojs/node": "^10.0.0",
+    "@astrojs/mdx": "^8.1.6",
+    "@astrojs/node": "^11.1.15",
     "@bytemd/plugin-frontmatter": "^1.22.0",
     "@bytemd/plugin-gfm": "^1.22.0",
     "@bytemd/plugin-highlight-ssr": "^1.22.0",
@@ -28,24 +29,24 @@
     "@vanblog/sdk": "workspace:*",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
-    "astro": "^6.0.0",
+    "astro": "^7.4.14",
     "bytemd": "^1.22.0",
     "emoji-picker-element": "^1.26.0",
     "katex": "^0.16.0",
-    "mermaid": "^11.16.0",
+    "mermaid": "^12.4.1",
     "rehype-katex": "^7.0.1",
-    "remark-directive": "^3.0.0",
+    "remark-directive": "^4.0.0",
     "remark-math": "^6.0.0",
     "tailwindcss": "^4.3.2",
     "unist-util-visit": "^5.0.0"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.9",
-    "@types/hast": "^3.0.4",
+    "@types/hast": "3.0.4",
     "@types/mdast": "^4.0.4",
     "@typescript-eslint/parser": "^8.62.0",
-    "astro-eslint-parser": "^2.1.0",
-    "eslint-plugin-astro": "^2.1.1",
+    "astro-eslint-parser": "^3.2.0",
+    "eslint-plugin-astro": "^3.2.3",
     "typescript": "^5.9.3"
   }
 }

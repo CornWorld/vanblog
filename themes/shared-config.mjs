@@ -70,20 +70,19 @@ export function sharedAstroConfig({ themeName, themeSrcDir, mainAppSrcDir, theme
       assetsPrefix: `/themes/${themeName}/`,
     },
     adapter: node({ mode: 'standalone' }),
-    // Note: experimental.cache is not yet a stable Astro API, and each theme
-    // runs as its own SSR instance so the in-memory cache is not shared across
-    // themes. For production, consider a reverse-proxy cache (e.g. Nginx,
-    // Caddy) or CDN rules instead.
-    experimental: {
-      cache: {
-        provider: memoryCache(),
-      },
-      routeRules: {
-        '/posts/[id]': { maxAge: 300, swr: 60, tags: ['posts'] },
-        '/': { maxAge: 300, swr: 60, tags: ['posts', 'home'] },
-        '/archive': { maxAge: 600, swr: 120, tags: ['posts'] },
-      },
+    // Each theme runs as its own SSR instance so the in-memory cache is not
+    // shared across themes. For production, consider a reverse-proxy cache (e.g.
+    // Nginx, Caddy) or CDN rules instead.
+    cache: {
+      provider: memoryCache(),
     },
+    routeRules: {
+      '/posts/[id]': { maxAge: 300, swr: 60, tags: ['posts'] },
+      '/': { maxAge: 300, swr: 60, tags: ['posts', 'home'] },
+      '/archive': { maxAge: 600, swr: 120, tags: ['posts'] },
+    },
+    // Astro 7 的默认值改成 'jsx'(按 JSX 规则吃掉行内元素之间的空白),保持 6 的输出。
+    compressHTML: true,
     server: {
       host: process.env.THEME_HOST || '127.0.0.1',
       port: Number(process.env.THEME_PORT) || 4321,
@@ -127,7 +126,10 @@ export function sharedAstroConfig({ themeName, themeSrcDir, mainAppSrcDir, theme
         },
       },
       ssr: {
-        noExternal: ['@vanblog/sdk'],
+        // zod / pocketbase 是 SDK 的运行时依赖,随 SDK 源码一起内联。只内联 SDK 的话,
+        // 产物里留着对它们的裸导入,运行时只能沿目录向上找到根 node_modules 里被提升的
+        // 那份——树里有 zod 3 和 4 两份,提升到 3 时 BaseLayout 会抛 z.iso 未定义。
+        noExternal: ['@vanblog/sdk', 'zod', 'pocketbase'],
       },
       worker: {
         format: 'es',

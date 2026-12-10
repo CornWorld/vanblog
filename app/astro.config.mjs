@@ -12,11 +12,11 @@ export default defineConfig({
   // Admin is a control plane: pages opt out of caching via Astro.cache.set(false)
   // in AdminLayout.astro. No routeRules here — the public-page cache rules moved
   // to the themes' shared-config (admin no longer compiles public pages).
-  experimental: {
-    cache: {
-      provider: memoryCache(),
-    },
+  cache: {
+    provider: memoryCache(),
   },
+  // Astro 7 的默认值改成 'jsx'(按 JSX 规则吃掉行内元素之间的空白),保持 6 的输出。
+  compressHTML: true,
   server: {
     host: '127.0.0.1',
     port: 4321,
@@ -39,7 +39,9 @@ export default defineConfig({
         }
       : undefined,
     ssr: {
-      noExternal: ['@vanblog/sdk'],
+      // zod / pocketbase 是 SDK 的运行时依赖,随 SDK 源码一起内联(原因见
+      // themes/shared-config.mjs 的同一段)。
+      noExternal: ['@vanblog/sdk', 'zod', 'pocketbase'],
     },
     worker: {
       format: 'es',
