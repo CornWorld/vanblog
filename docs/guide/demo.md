@@ -109,4 +109,4 @@ UI（`/_/`）交给全世界。demo-setup 每次重置用随机密码轮换 supe
 - **账号**：公开 `demo`/`demo1234`。被改也不要紧——每小时定时重置会恢复；等不及就手动触发上面的 service。
 - **主题/内容**：可自由折腾，反正会重置。别在 demo 上配真实 S3/邮箱。
 - **证书**：Let's Encrypt 按域名签发，`allowedDomains` 改了要同步 `vanblog.corn.im`。
-- **评论**：如需展示评论，换 `prod-artalk` 镜像（CI 不发布，需自行构建），在 `/setup` 向导中启用 Artalk 后重启容器，见 [Artalk 评论集成](comments-artalk.md)。
+- **评论**：如需展示评论，换 `prod-artalk` 镜像（`VANBLOG_IMAGE_TAG=prod-artalk-latest`），在 `/setup` 向导中启用 Artalk 后重启容器，见 [Artalk 评论集成](comments-artalk.md)。

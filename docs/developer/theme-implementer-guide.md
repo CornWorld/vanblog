@@ -95,7 +95,7 @@ themes/base/
 | `label`                                            | 后台「站点配置 → 外观」里显示的名字                                   |
 | `version` / `author` / `description` / `screenshot` | 主题卡片上的元信息                                                     |
 | `recommendedPalette`                               | 站点没选调色盘时，这个主题默认用哪个                                 |
-| `vanblogCompatibility`                             | 兼容性声明，如 `"^1"`。theme host 加载时校验主版本，不匹配就拒绝加载；缺省不限制 |
+| `vanblogCompatibility`                             | 兼容性声明，如 `"^2"`。theme host 加载时校验主版本，不匹配就拒绝加载；缺省不限制 |
 | `paletteMigrationMode`                             | 字段能写，对应的迁移逻辑没有实现（[theme-host-design.md](../internal/theme-host-design.md) §6.2） |
 | `settings`                                         | 主题可配置项，见下                                                     |
 
@@ -140,7 +140,7 @@ const subtitle = postMetaString(post?.meta, 'subtitle');
 
 ### 2.2 package.json
 
-脚手架复制过来的就是 `themes/base/package.json`，一般不用改。`@vanblog/sdk` 经 pnpm workspace 链接；`@vanblog/base/*` alias 不用写进 dependencies，由 `themes()` integration 在 Vite plugin 层解析。
+脚手架复制过来的就是 `themes/base/package.json`，一般不用改。脚本只把 `name` 改成 `@vanblog/theme-<目录名>`——留着 base 的名字不报错，但 `pnpm --filter @vanblog/theme-base …` 会同时命中两个包。`@vanblog/sdk` 经 pnpm workspace 链接；`@vanblog/base/*` alias 不用写进 dependencies，由 `themes()` integration 在 Vite plugin 层解析。
 
 ### 2.3 astro.config.mjs
 
@@ -370,7 +370,7 @@ base 页面没有「注入好的 frontmatter 变量」这回事：每个页面�
 | 页面                                     | 取数                                                                                 |
 | ---------------------------------------- | ------------------------------------------------------------------------------------ |
 | `index.astro`                            | `pb.vanblog.posts.listPublished(page, 10)`，每页 10 篇                               |
-| `posts/[id].astro`                       | `pb.collection('posts').getOne(id)`，再用 `renderMarkdown` 渲染正文                   |
+| `posts/[id].astro`                       | `pb.collection('posts').getOne(id)`，再用 `renderMarkdown` 渲染正文；取不到、未发布或私密返回 404 |
 | `post/[pathname].astro`                  | 按自定义别名查 `posts`，301 到 `/posts/<id>`；未发布或私有返回 404                     |
 | `archive.astro`                          | `pb.vanblog.posts.listPublished(1, 500, { sort: '-created' })`                        |
 | `timeline.astro`                         | `pb.vanblog.timeline.list()`                                                         |
@@ -402,6 +402,34 @@ theme 必须提供 `src/layouts/PackPage.astro`（或 `src/base-overrides/layout
 ### 6.4 Admin 页面（独立 admin SSR app，**不随主题编译**）
 
 admin / login / setup 是 control plane，由**独立的 admin SSR app**（`app/`，构建产物 `app/dist`）服务，theme host 在 `/admin`、`/login`、`/setup` 特判转发到该 app。**theme 不提供、也不覆盖 admin 页面**——它们甚至不存在于主题构建产物里，因此主题构建更轻。主题作者无需关心 admin 的实现与契约。
+
+### 6.5 Markdown 渲染结果里有什么
+
+`renderMarkdown` 的输出每个主题都一样，下面这些标记已经带好，主题只管出样式（S2：属于 `@vanblog/base/lib/markdown`，升级可能变）：
+
+| 标记 | 出现在哪 | 主题通常要做的 |
+| --- | --- | --- |
+| `.markdown-heading`、`data-id`（与 `id` 相同）、`a.heading-permalink` | 每个正文标题，末尾带一个 `#` 链接 | 给 `#` 链接弱化色；想让标题可点就在布局里委托 `.markdown-heading[data-id]` |
+| `a[target="_blank"]` | 外链和站内路径链接；`#` 开头的页内锚点不带 | 无 |
+| `pre.code-block-wrapper > (div.code-header + code)` | 代码块。`.code-header` 里是 `span.code-lang` 和 `button.code-copy-btn`（带 `aria-label`，可见文字是「复制」） | 给外壳和工具条出样式。图标按钮的主题把按钮文字清掉即可，`aria-label` 留着。工具条在 `<pre>` 里面（不合内容模型，各浏览器解析一致）；想挪到外面，渲染后自己挪，参照 `themes/vanblog/src/lib/upstreamMarkdown.ts` |
+| `span.code-line[data-line] > span.code-line-content`，行与行之间是换行文本 | 代码块的每一行。行号在 `data-line` 里，不是文本 | 要显示行号就写 `.code-line::before { content: attr(data-line) }`，行设成 flex 容器；不想让读屏念行号，写成 `content: attr(data-line) / ""`。不写也没有副作用：代码照常成行，只是没有行号 |
+| `p.custom-container-title.<type>` | `:::tip` 这类容器的标题 | 按类型配图标、配色 |
+| `code.code-inline` | 行内代码 | 可选，给行内代码单独出样式 |
+
+复制按钮的点击要主题自己绑。代码就是外壳里 `<code>` 的 `textContent`，行号不在文本里。平台有现成的取码和 ✓ 反馈，它在与按钮最近的 `.code-block-wrapper` 里找 `<code>`：
+
+```astro
+<script>
+  import { copyWithFeedback } from '@vanblog/base/lib/markdown/code-copy';
+
+  document.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest?.('.code-copy-btn');
+    if (btn) copyWithFeedback(btn, '复制'); // 第二个参数是 ✓ 之后恢复成的文字;图标按钮传 ''
+  });
+</script>
+```
+
+最少的配套样式（含行号列）见 `themes/base/src/styles/markdown.css`。渲染结果含文章里的原生 HTML（`<iframe>` 等），`set:html` 之前先过一遍消毒，参照 `themes/vanblog/src/lib/sanitizeHtml.ts`。
 
 ---
 
@@ -507,7 +535,7 @@ pnpm dev   # 此时和 themes/base 一模一样，所有页面已经能跑
 
 ### 9.2 项目结构（初始化后）
 
-就是 `themes/base/` 的原样拷贝，脚本只动了 `theme.json`（改 `name` 和 `label`）。`src/pages/` 下是 12 个完整页面加一个 `api/revalidate.ts`，不存在「空壳」——每个页面都自己取数，想改哪个就改哪个。
+就是 `themes/base/` 的原样拷贝。脚本只动了 `theme.json`（改 `name` 和 `label`）和 `package.json` 的 `name`（改成 `@vanblog/theme-my-theme`）。`src/pages/` 下是 12 个完整页面加一个 `api/revalidate.ts`，不存在「空壳」——每个页面都自己取数，想改哪个就改哪个。
 
 ### 9.3 改首页
 

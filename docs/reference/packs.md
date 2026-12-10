@@ -86,6 +86,8 @@ Pack 是 vanblog 的扩展单元，通过 `pack.json` 描述自身，可携带�
 > grep -n "namespace \$security" /pb_data/types.d.ts
 > ```
 >
+> 在容器外写 hook、本机没有 `/pb_data` 时，先 `make -C vault pbtypes` 生成 `vault/pb_data/types.d.ts`（不起服务），grep 那一份。
+>
 > 本页关于 PB 行为的结论基于 0.39.x，升级到 v0.40.x 后没有逐条复测。
 
 ### 顶层限制

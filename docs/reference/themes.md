@@ -42,7 +42,7 @@ title: 主题参考
 - 存储:专用 `theme_settings` collection（一行一主题,切换主题配置保留）。**公开可读——只放外观参数,凭据一律 `site_secrets`**。
 - 两个内置主题已声明:`footerText`（页脚附言）、`bannerUrl`（横幅图）、`showBackToTop`（仅 vanblog）。
 
-- **兼容性声明**：`theme.json` 可写 `"vanblogCompatibility": "^1"`——theme host 加载时校验 major，不匹配/无法解析即拒绝加载并保持当前主题（fail-closed；缺省 = 不限制）。主版本随主题契约的破坏性变更递增。
+- **兼容性声明**：`theme.json` 可写 `"vanblogCompatibility": "^2"`——theme host 加载时校验 major，不匹配/无法解析即拒绝加载并保持当前主题（fail-closed；缺省 = 不限制）。主版本随主题契约的破坏性变更递增。
 
 ## 安装 / 切换
 
@@ -58,6 +58,7 @@ title: 主题参考
   ```
 
   内置主题（`base` / `vanblog`）不受影响——它们随镜像构建，解析链已在镜像里。
+- **主题要和镜像用同一代 Astro 构建**：预构建主题的 `dist/` 里对 `@astrojs/node` 等运行时依赖是裸导入，解析到的是镜像自带的 `node_modules`。镜像跨 Astro 大版本升级后（当前是 7），旧镜像那一代构建的主题必须重新构建再安装：声明了 `vanblogCompatibility: "^1"` 的会被拒载并留在当前主题，没声明的在加载时报 `ERR_MODULE_NOT_FOUND`（如 `server-destroy`）。
 - **调色盘随主题走**：主题可自带 `palettes/<name>/{palette.json,tokens.css}`，放进 `VANBLOG_PALETTES_DIR`（镜像内置目录为 `/build/hooks/palettes`）后由 `/api/palettes` + `/api/palette.css` 枚举；`theme.json` 的 `recommendedPalette` 指向其中一套。
 
 ## 新建主题

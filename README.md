@@ -83,8 +83,9 @@ docker compose up -d
 
 ## 镜像与版本
 
-- 发布：`ghcr.io/cornworld/vanblog:{prod,dev}-latest`（中国镜像：`registry.cn-beijing.aliyuncs.com/cornworld/vanblog`）
+- 发布：`ghcr.io/cornworld/vanblog:{prod,dev,prod-artalk}-latest`（中国镜像：`registry.cn-beijing.aliyuncs.com/cornworld/vanblog`）
 - `prod`：开箱即用（编译后二进制 + SSR 静态资源）；`dev`：含 Go/Node 运行时 + 源码 + MCP/Skill，适合二次开发
+- `prod-artalk`：`prod` 加内置 Artalk，要评论功能就用它，在 `/setup` 向导里启用（见 [Artalk 评论集成](docs/guide/comments-artalk.md)）
 - 变更记录见 [GitHub Releases](https://github.com/CornWorld/vanblog/releases)（每版完整）；[CHANGELOG](CHANGELOG.md) 仅保留 2026-08 前的早期记录
 
 ## 从原版 / 其他 fork 迁移

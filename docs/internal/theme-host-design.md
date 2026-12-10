@@ -66,7 +66,7 @@ theme host 扫描两个目录，同名时用户主题优先：
 | --- | --- | --- |
 | `name` | 已实现 | 唯一必填项 |
 | `recommendedPalette` | 已实现 | 站点的 `site.palette` 为空时，`/api/palette.css` 回退到当前主题的这个值（`vault/internal/palette/routes.go`） |
-| `vanblogCompatibility` | 已实现 | 形如 `"^1"`。加载时按主版本校验（`core.mjs` 的 `assertThemeCompatibility`，`THEME_COMPAT_VERSION` 目前是 1），不匹配或解析不了就拒绝加载、保持当前主题；缺省不限制 |
+| `vanblogCompatibility` | 已实现 | 形如 `"^2"`。加载时按主版本校验（`core.mjs` 的 `assertThemeCompatibility`，`THEME_COMPAT_VERSION` 目前是 2），不匹配或解析不了就拒绝加载、保持当前主题；缺省不限制 |
 | `paletteMigrationMode` | 字段能写，逻辑没做 | 原设计的切主题时迁移调色盘（§6.2）没有落地 |
 | `recommendedDarkMode`、`schemaVersion` | 没实现 | 提案里的字段，代码不读 |
 
@@ -205,7 +205,7 @@ const MAX_LOADED_THEMES = 3;
 7. **跨 theme session 共享**：未实测。cookie 按 domain 存，跨 theme 不丢；但每个 theme 的 `middleware.ts` 是独立 module instance，认证状态能否跨 theme 正确传递没有验证过。
 8. **Theme 上传安全模型**：关闭。不做 HTTP 上传，主题只能经 CLI 落盘，等于拥有服务器文件系统权限的管理员；见 [`security-invariants.md`](../security-invariants.md)。
 9. **多租户场景**：没做。当前假设单 site。
-10. **【P0】Astro 版本升级**：~~theme host 加载时检查 `themeJson.vanblogCompatibility` semver~~ **已实现（2026-10-03）**：`app/src/theme-host/core.mjs` 的 `assertThemeCompatibility` 按 major 校验（`^N`/`N`/`*`/缺省），不匹配或无法解析即拒绝加载、保持当前主题（fail-closed；lifecycle.test.mjs 有行为钉子）。`THEME_COMPAT_VERSION` 随主题契约的破坏性变更递增。
+10. **【P0】Astro 版本升级**：~~theme host 加载时检查 `themeJson.vanblogCompatibility` semver~~ **已实现（2026-10-03）**：`app/src/theme-host/core.mjs` 的 `assertThemeCompatibility` 按 major 校验（`^N`/`N`/`*`/缺省），不匹配或无法解析即拒绝加载、保持当前主题（fail-closed；lifecycle.test.mjs 有行为钉子）。`THEME_COMPAT_VERSION` 随主题契约的破坏性变更递增：1 → 2 发生在镜像升到 Astro 7 时（2026-12-09），用 Astro 6 预构建的主题产物会 import 宿主里已不存在的包（`server-destroy`），在 import 阶段就失败。
 11. **可观测性**：没做。没有按 theme 统计的请求量、加载时间、内存占用。
 12. **Astro experimental.cache 与 theme host 的交互**：关闭，见 §15。
 
@@ -270,7 +270,7 @@ if (pathname.startsWith('/themes/')) {
 
 ## 15. Spike 报告：单进程多 handler 的 cache 共享性（已验证，2026-10-04）
 
-> **结论**：**天然隔离**。单进程同时 import 两个 theme 的 `entry.mjs`，两个 handler 各有自己的 `LRUMap`，不需要任何手动 invalidate。
+> **结论**：**天然隔离**。单进程同时 import 两个 theme 的 `entry.mjs`，两个 handler 各有自己的 `LRUMap`，主题之间不串缓存。代价是失效也不跨主题，host 要在切回前清缓存（见本节末）。
 
 依据来自 build 产物和一个最小复现：
 
@@ -278,13 +278,17 @@ if (pathname.startsWith('/themes/')) {
 - manifest 里 `cacheProvider` 是箭头函数，每次 `pipeline.getCacheProvider()` 都执行一次 `import()`。每个 theme 有独立的 `app` 和 `pipeline`，各自 import 自己那份带 hash 的模块。
 - Node ESM loader 按 module URL 区分实例：两个 URL 不同、内容完全相同的模块，同时 import 得到互不相干的两份（在两个临时目录放同名文件验证过）。
 
-所以 theme host 切主题只改 `activeThemeName`，不调 invalidate，不往 cache tag 里塞 theme name（原 §13.5 的「方案 F」不需要）。
+所以 theme host 切主题不往 cache tag 里塞 theme name（原 §13.5 的「方案 F」不需要）。
+
+隔离的另一面（2026-12-09 实测）：Go 发的 `POST /api/revalidate` 经 host 只到达**当前**主题，切走的主题收不到失效，缓存里的页面留在那里直到过期（`/` 和 `/posts/[id]` 5 分钟，`/archive` 10 分钟）。在别的主题下把文章改成私密，5 分钟内切回来，旧主题照常列出它，缓存的详情页连全文一起发给匿名访客。
+
+所以切回一个在本进程里跑过的主题之前，`switchTheme` 先清它的页面缓存：host 用 `X-Vanblog-Theme` 头向自己的 `/api/revalidate` 发一次请求，`handleRequest` 按这个头把请求转给指定的主题。清完才切 `activeThemeName`，期间旧主题照常服务。清失败只记日志，主题照切（缓存自己会过期）。首次加载的主题缓存是空的，不清。`themes/shared-config.mjs` 的 `routeRules` 能打的 tag 都列在 `core.mjs` 的 `PAGE_CACHE_TAGS`，漏了会被 `lifecycle.test.mjs` 拦下。
 
 两份 spike 之后，当初对单进程方案的四个担忧，两个彻底解除，两个仍在但可控：
 
 | 问题 | 实测后 |
 | --- | --- |
-| cache 隔离 | 天然隔离，不需要代码 |
+| cache 隔离 | 天然隔离；失效不跨主题，切回前 host 清缓存（见上） |
 | Pack + `base` 冲突 | 不存在（§14） |
 | ESM module 无法 unload | 仍在。每个 theme 约 30MB，LRU 淘汰掉引用后 GC 能回收闭包外的对象 |
 | 单进程崩溃半径 | 仍在，见 §10.2 第 5 条 |

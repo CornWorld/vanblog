@@ -26,8 +26,8 @@
 
 services:
   vanblog:
-    # 镜像 tag: prod(不含 Artalk)。含内置 Artalk 的 prod-artalk 目前 CI 不发布,
-    # 要用下面注释里的本地构建(target 换成 prod-artalk):
+    # 镜像 tag: prod(不含 Artalk)。要内置 Artalk,设 VANBLOG_IMAGE_TAG=prod-artalk-latest
+    # (CI 发布的 tag;要自己构建就把下面注释里的 target 换成 prod-artalk):
     image: ghcr.io/cornworld/vanblog:${VANBLOG_IMAGE_TAG:-prod}
     # 本地构建: build: { context: ., target: prod }
     restart: unless-stopped

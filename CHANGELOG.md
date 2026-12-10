@@ -10,6 +10,80 @@
 - 文档与生态治理：质量审查 agent（`#agent_doc-reviewer`）、重复内容标准（`docs/quality/doc-standard.md`）、检测脚本（`scripts/check/doc-dup-check.mjs`）、去 AI 味写作 skill（`.agents/skills/de-ai-write`）、用户文档分层（reference / guide / faq）、README 门面、LICENSE、SECURITY、Issue 模板、CONTRIBUTING。
 - Demo 站：`vanblog.corn.im` 线上演示（后台 demo/demo1234），部署指南 `docs/guide/demo.md` + 初始化脚本 `scripts/ops/demo-setup.sh`。
 
+### 依赖升级（2026-12）
+
+- Node 下限提到 `>=22.23.4`。
+- Astro `6` → `7.4`（app、lab、两个内置主题），Vite `7` → `8`，`@astrojs/node` `10` → `11`、`@astrojs/mdx` `5` → `8`、`@astrojs/react` `5` → `7`；文档站 Astro `5` → `7.4`、Starlight `0.36` → `0.43`。
+- React / React DOM `18.3` → `19.3`（`@types/react` 19.3）。对 vendor 组件的影响记在 `docs/developer/vendor-islands-design.md`。
+- PocketBase `v0.40.4` → `v0.40.6`。
+- mermaid `11` → `12`：文章页按需动态加载，没有图表的页面不下载它；钉回 `look: 'classic'` + `layout: 'dagre'`，外观与 11 一致。
+- `@types/hast` 钉在 `3.0.4`（树里其余依赖都还在 3.x）。文档站的 Markdown 管线显式选回 unified：Astro 7 默认换成 Sätteri，`rehype-md-links` 是 hast 插件。
+- **主题契约主版本 1 → 2。** `theme.json` 里写了 `vanblogCompatibility: "^1"` 的主题会被 theme host 拒绝加载。预构建主题必须和镜像用同一代 Astro：**旧镜像构建的用户主题（含 DreamCat）要先用 Astro 7 重新构建再安装**。见 `docs/reference/themes.md`。
+- app 的 `experimental.cache` 转成 `cache`；`compressHTML: true` 保持 Astro 6 的输出；SSR 产物把 `zod`、`pocketbase` 和 SDK 一起内联（树里 zod 3、4 并存，裸导入会解析到被提升的那份）。
+
+### 内置主题 `vanblog`：主题面对齐上游至 `81b868f4`
+
+- 分页：页码直达、到头禁用、亮色当前页、`aria-current`、左右键。
+- 顶栏与搜索：当前项 `aria-current`、移动端站点名居中、header 按钮键盘可达、iOS 点搜索聚焦、`type=search`、弹窗内 Tab 循环。
+- Markdown 与目录：目录项是真链接，跳转前等上方的 lazy 图片，公式标题显示 KaTeX 结果；代码块有行号；标题手型改由主题 CSS 出。标题永久链接、页内锚点、复制按钮这些标记现在来自平台管线（见「平台 Markdown 管线」）。
+- 评论数取到之前显示 `...`，列表页也实填；加密提示改成「文章已加密」；文章底部标签前加价签图标；时间轴字数按编辑器口径；GA 脚本推迟到 `load` 之后。
+- 沿途修掉的既有问题：文章页从 018ee6c2 起没渲染评论组件（`commentsServer` 漏传）；目录跳转少滚 72px（`.post-card` 是定位祖先，`offsetTop` 不是文档坐标）；脚注标题可见且进了目录；评论数请求的 `/api/v2/stats` 在 Artalk v2.10 里不存在，从来没填上。
+- 新增主题单测 `pnpm --filter @vanblog/theme-vanblog test`（76 条，6 条 todo）。血缘与偏离以 `themes/vanblog/src/vendor/upstream.manifest.json` 为准。
+- 删掉没人引用的 `components/PageNav.astro`、`lib/pagination.ts`（分页走 vendor 的 `PageNav.tsx`）。
+
+### 平台 Markdown 管线
+
+`app/src/lib/markdown/` 的输出所有主题同一份，`vanblog` 主题、`base` 主题、后台编辑器预览都吃它。此前这些只在 `vanblog` 主题层用正则在渲染后的 HTML 上补：
+
+- 页内锚点（脚注引用、回跳、手工目录）不再带 `target="_blank"`；外链和站内路径照旧。
+- 标题带 `data-id`（与锚点 `id` 相同）、`markdown-heading` 类和末尾的永久链接（上游 c6959ea6）。脚注列表的隐藏标题跳过。
+- 代码块：复制按钮是真 `<button>`；语言标签取自 shiki 写在 `pre` 上的 `data-language`（此前一直是空的）；每行多一层 `.code-line[data-line]`。mermaid 块不动。
+- 行号不进文本：数字由主题 CSS 的 `.code-line::before { content: attr(data-line) }` 画，行与行之间的换行原样保留。没写这段样式的主题、RSS 阅读器看到的还是原来的代码，选中复制也不带行号。上游 95ae35e0 把行号写成了文本，这里没有照搬。
+- 代码块外壳保持 `pre.code-block-wrapper > (div.code-header + code)`。第三方的 DreamCat 用正则按这个形态认代码块，改了它的代码块样式和复制就断。`<div>` 进 `<pre>` 不合内容模型，各浏览器解析一致；想要外壳合规的主题在渲染后自己挪，`vanblog` 主题就是这么做的。
+- 容器标题带类型类，行内代码带 `code-inline`。
+- 取码与复制的客户端行为收在 `lib/markdown/code-copy.ts`，取的就是 `code.textContent`。
+- 只有名字的行内指令和叶子指令按原文输出。`remark-directive` 升到 4 之后，指令名只要求不是空白和标点，正文里 `注意:这是正文`、`时间 12:30 出发` 的冒号和后面的词会被当成指令吞掉（3.x 只认 ASCII 字母开头的名字，`abc:def` 同样会丢）。新增 `remarkBareDirective` 把这类指令还原成文字，服务端渲染和后台编辑器预览都过这一步；带 `[内容]` 或 `{属性}` 的指令不变。
+- `pnpm --filter vanblog-app test:markdown`：34 条，钉住管线输出，其中一条照 DreamCat 认代码块的正则核对一遍，6 条钉住「冒号后面的词不被吃掉」。
+
+顺带修掉的三处：`base` 主题的自定义别名路由不认带前导斜杠的 pathname（一直 404）；后台编辑器预览暗色下代码块深底配深字；`vanblog` 主题的友链页没走主题对齐层。`scripts/test/e2e-browser.mjs` 改按可访问名（`button[aria-label="切换主题"]`）定位明暗切换按钮，不再依赖 svg 上的 `aria-label`。
+
+### 内置 Artalk（`prod-artalk`）
+
+此前在 `/setup` 里启用内置 Artalk 之后，容器重启就起不来；修好之后评论也发不出。五处一起修，`scripts/test/e2e-artalk.sh` 从 `/setup` 走到评论数出数（20 项）：
+
+- 就绪探测打的是 `/`，Artalk 2.10 返回相对地址 `./sidebar/` 的 302，BusyBox wget 跟不了，30 秒后整个容器 `exit 1`。改打 `/api/v2/conf`。
+- Artalk 2.9 起，没给工作目录会迁到 `~/.local/share/artalk`，评论库落在容器内的用户目录，不在 `artalk_data` 卷里。entrypoint 和向导调用 `artalk` 时都带 `-w /data/artalk`。
+- 向导把配置写到 `/data/artalk/artalk/artalk.yml`，entrypoint 读的是 `/data/artalk/artalk.yml`，重启后又生成一份。统一成后者。
+- 向导只建了 Artalk 管理员，没建主题点名的站点（Site not found）。entrypoint 把后台填的站点名作为 `ATK_SITE_DEFAULT` 传入，Artalk 启动时补建。
+- Dockerfile 按构建平台的架构下载 Artalk（此前只有 amd64），版本 `v2.10.1`。
+- CI 发布 `prod-artalk`（`prod-artalk-latest`、`<版本>-prod-artalk`、`prod-artalk-edge`），Test Build 每次拿当次构建的镜像跑 `scripts/test/e2e-artalk.sh`。
+- `dev-artalk` 镜像启动不了 Artalk：启动段抽成 `docker/artalk-sidecar.sh`，`entrypoint.prod.sh`、`entrypoint.dev.sh` 共用。
+
+### 修复
+
+- 切回旧主题时端出过期页面：theme host 在主题重新激活时清它的页面缓存。
+- `base` 主题：取不到、未发布、私密的文章页返回真 404；HTML 消毒的替换不再吃掉属性的收尾引号。
+- `vanblog.sh uninstall` 不再连备份一起删（v1.2.1），带单测 `scripts/test/vanblog-uninstall.test.sh`。
+- Caddy 给 `/api/*` 的 JSON 响应加 `Cache-Control: no-store`，外层 CDN 不会缓存已登录用户的响应。
+- `vendor-sync sync-headers` 对没有 `UPSTREAM:` 行的文件头会写出重复的 `/*`；`metrics` 的漂移敞口连克隆里的远端分支一起数（克隆的 `HEAD` 停在 pinned 时不再恒为 0）；`check` 不再把点开头的本地文件（`.metadata_never_index` 这类）算成孤儿。
+- eslint 配置给 theme host 补上 `AbortSignal` 全局。
+
+### 开发
+
+- `make -C vault pbtypes`：不起服务也能生成 PocketBase 的 JSVM 类型声明（`vault/pb_data/types.d.ts`）。`vault/pb_hooks/lib/vanblog.d.ts` 的引用路径改到 0.40 的位置。
+- `theme-init.mjs` 给新主题的 `package.json` 改名（`@vanblog/theme-<name>`）。
+- Dockerfile 新增 `workspace-manifests` 阶段，依赖层预拷 `themes/` 下所有 `package.json`：往镜像里加第三个主题不用再改 Dockerfile。
+- `.dockerignore` 排除 `vault/pb_data`、`vault/bin`、`.env`、`.mcp.json`、`refs/` 和 OCR 配置。
+- CI 增加主题单测、管线单测和 `vanblog.sh` 卸载的单测。
+- shellcheck 0.12 的 SC2337（`pipefail` 下 `cmd | grep -q` 的退出码有竞态）四处改成 `grep -q … < <(cmd)`：`vanblog.sh`、`scripts/test/e2e-journey.sh` 各一处，`scripts/test/install-test.sh` 两处。
+
+### 文档
+
+- `docs/guide/reverse-proxy.md`：套在反代后面要配置 `TrustedProxy.Headers`，否则审计日志记的是边缘 IP。
+- `docs/guide/comments-artalk.md`：启用后要重启容器、数据在卷里的位置、手动建管理员要带 `-w`。
+- `docs/reference/themes.md`、`docs/developer/theme-implementer-guide.md`：Astro 7 与主题契约 2；新增 §6.5「Markdown 渲染结果里有什么」（主题要出哪些样式、复制怎么绑）。`docs/developer/vendor-islands-design.md`：本轮的偏离对照与审计指标，Markdown 几行改成管线口径，并更正了「div 入 pre 被解析器强制闭合」的误记。`TODO.md` 按处置结果重写。
+- `docs/guide/comments-artalk.md`、`docs/guide/demo.md`、`README.md`、`docker-compose.yml`：`prod-artalk` 的镜像 tag。
+
 ## [0.54.0-corn.x] — 2026-06 起（重构主线）
 
 ### 架构

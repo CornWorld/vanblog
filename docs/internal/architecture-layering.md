@@ -153,7 +153,7 @@ vault/
   pb_hooks/                       # ★ JSVM 钩子 (用户侧)
     examples.pb.js                 # 官方示例 (给用户学习的)
     lib/
-      vanblog.d.ts                 # pb + vanblog 类型声明 (TypeScript 姿态, IDE 补全)
+      vanblog.d.ts                 # vanblog 类型声明 (IDE 补全);pb 原生声明见 §5.3
 ```
 
 ### 4.2 Go 业务层模块职责
@@ -219,7 +219,7 @@ JSVM 钩子直接使用 pb 原生全局 API
 | 文件                   | 说明                                                                     |
 | ---------------------- | ------------------------------------------------------------------------ |
 | `examples.pb.js`       | 学习示例钩子,**当前全部以 `/* */` 块注释保留**(不执行),供用户参考复制到自己文件 |
-| `lib/vanblog.d.ts`     | pb + vanblog 类型声明 (TypeScript 姿态, IDE 补全)                        |
+| `lib/vanblog.d.ts`     | vanblog 类型声明 (IDE 补全);pb 原生 API 靠引用 `pb_data/types.d.ts`,见 §5.3        |
 
 > **cron 也在 Go 层**(2026-09-17 迁移):`cronAdd` 只是 PB Go API `app.Cron()` 的
 > JS 绑定(jsvm `binds.go`),并非 JSVM 独有能力。核心聚合由 `internal/visits` 直挂
@@ -433,7 +433,7 @@ jsvm 池溢出不归还(pool.go 一次性 Runtime)**不上游报**:维护者已�
 我们提供的 `pb_hooks/` 里:
 
 - `examples.pb.js` — 官方示例 (给用户学习的,7 个钩子示例 + 6 条 hook 契约,**整个文件以 `/* */` 块注释保留,不执行任何钩子;复制到自己的 `.pb.js` 去掉注释才生效**)
-- `lib/vanblog.d.ts` — pb + vanblog 类型声明 (TypeScript 姿态, IDE 补全)
+- `lib/vanblog.d.ts` — vanblog 类型声明 (IDE 补全);pb 原生 API 不在这里,见 §5.3
 
 **不提供的**(核心业务在 Go 里):
 
@@ -451,9 +451,17 @@ jsvm 池溢出不归还(pool.go 一次性 Runtime)**不上游报**:维护者已�
 
 ### 5.3 pb_hooks 类型声明 (pb_hooks/lib/vanblog.d.ts)
 
-`vault/pb_hooks/lib/vanblog.d.ts` 是给 IDE 补全用的类型声明，不是运行时代码。它补充 vanblog 特有的 collection 字段类型（`VanblogPost`、`VanblogSite` 等）和几个常用全局，内容以文件为准。
+`vault/pb_hooks/lib/vanblog.d.ts` 是给 IDE 补全用的类型声明，不是运行时代码。它只声明 vanblog 特有的 collection 字段类型（`VanblogPost`、`VanblogSite` 等），内容以文件为准。
 
-文件头的 `/// <reference path="../types.d.ts" />` 指向 PocketBase 生成的完整 API 声明。那个文件在 0.39.x 位于 hooks 目录，v0.40.x 起生成到数据目录（`<pb_data>/types.d.ts`），`vault/pb_hooks/` 下没有，所以这条引用在本地解析不到。
+PocketBase 原生全局（`$app`、`routerAdd`、`cronAdd`、`Record` …）不在这个文件里，在 PocketBase 自带的 `types.d.ts` 里：jsvm 插件每次启动都把它写进数据目录，`vanblog.d.ts` 文件头用 `/// <reference path="../../pb_data/types.d.ts" />` 引进来。数据目录和 hooks 目录同级——本地从 `vault/` 起服务是 `vault/pb_data/`，镜像里是 `/pb_data`——同一条相对路径两边都解析得到。不要在 `vanblog.d.ts` 里重复声明 pb 全局，同名会冲突；`vault/cmd/pbtypes` 的测试盯着这两点。
+
+数据目录不在 `vault/` 下时（dev 容器的 `/pb_data` 是卷），工作区里没有 `types.d.ts`，编辑器报「找不到 pb_data/types.d.ts」。生成一份就行，不起服务，也不碰真实的数据目录：
+
+```bash
+make -C vault pbtypes    # 等于 cd vault && go run ./cmd/pbtypes
+```
+
+hook 文件开头照 `examples.pb.js` 加一行 `/// <reference path="./lib/vanblog.d.ts" />`。
 
 
 > 扩展系统从 Plugin 到 Pack 的演进分析见 `vault/internal/pack/`(原独立文档已在 2026-08 文档合并中移除)。
