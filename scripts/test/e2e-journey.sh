@@ -259,7 +259,7 @@ check "echo \"\$EPATCH\" | jq -e '.id' >/dev/null" "E1 编辑保存管线:PATCH 
 sleep 2
 EDETAIL=$(curl -s "$BASE/post/e2e-normal")
 check "echo \"\$EDETAIL\" | grep -q 'e2e-code-marker'" "E2 代码块 SSR 渲染(remark 管线)"
-check "! echo \"\$EDETAIL\" | grep -q '<script>alert(1)'" "E2 内联脚本已消毒(无可执行形态)"
+check "echo \"\$EDETAIL\" | grep -q '<script>alert(1)</script>'" "E2 内联脚本直出(不消毒,作者可信前提,见 guide §6.5)"
 # E3 修订快照(revisions 请求钩子链)
 REV=$(curl -s -G "$BASE/api/collections/revisions/records" \
   --data-urlencode "filter=(target='$NORMAL_ID')" -H "Authorization: $TOKEN")
