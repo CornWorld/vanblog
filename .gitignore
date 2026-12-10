@@ -65,6 +65,9 @@ docker/ocr-review/ocr-config.json
 # IDE 本地缓存（desktop 话题状态等）
 .reasonix/
 
+# 索引器落在目录里的空标记文件（本机工具产物，.git/、dist/、__pycache__ 里也有同名文件）
+.metadata_never_index
+
 # Pi agent runtime 产物（容器启动时由 init-pi-config.mjs 生成，不进版本控制）
 # 注意：.pi/settings.json 是有意提交的项目配置，需保留
 .pi/models.json

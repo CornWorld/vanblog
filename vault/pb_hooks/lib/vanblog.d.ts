@@ -1,30 +1,24 @@
-/// <reference path="../types.d.ts" />
+/// <reference path="../../pb_data/types.d.ts" />
 
 // ============================================================================
 // Vanblog JSVM hook helper declarations
 // ============================================================================
 //
 // 此文件提供 IDE 补全(TypeScript 姿态),不是运行时代码。
-// pb 0.39 的 jsvm 插件会自动生成 pb_hooks/types.d.ts,声明了所有 pb 原生
-// API($app, Record, Collection, onRecordAfterCreateSuccess, cronAdd 等)。
+//
+// pb 原生 API($app、Record、Collection、routerAdd、cronAdd、
+// onRecordAfterCreateSuccess ...)全部声明在 PocketBase 自带的 types.d.ts 里,
+// 由文件头那条引用带进来。这里不要重复声明,同名会冲突($app 就在 types.d.ts
+// 里,这里曾经又声明过一次)。
+//
+// types.d.ts 由 jsvm 插件在每次启动时写进数据目录:从 vault/ 起服务是
+// vault/pb_data/,镜像里是 /pb_data/,和本文件的相对位置相同,所以同一条引用
+// 两边都解析得到。没起过服务时用 `go run ./cmd/pbtypes` 生成;没有这份文件时,
+// 引用了本文件的 hook 会报找不到 pb_data/types.d.ts。
 //
 // Legacy $vanblog plugin helpers were removed with the Moments/Bookmarks
 // fragment compatibility layer. Keep this file focused on shared Vanblog data
 // shapes used by core hooks.
-
-// ---------------------------------------------------------------------------
-// pb 原生 API(pb 0.39 自动生成,这里仅列出 vanblog hooks 常用的)
-// 完整声明见 pb_hooks/types.d.ts
-// ---------------------------------------------------------------------------
-
-/**
- * PocketBase app 实例。所有数据操作的核心入口。
- * @example
- * const col = $app.findCollectionByNameOrId("posts");
- * const record = $app.findRecordById("posts", "RECORD_ID");
- * $app.save(record);
- */
-declare const $app: import("../types").App;
 
 // ---------------------------------------------------------------------------
 // vanblog 特有的 collection 字段类型(简化版,用于 DynamicModel)

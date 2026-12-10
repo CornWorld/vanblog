@@ -10,6 +10,7 @@
 //     Docker build-args and URLs without escaping.
 //   - Copies themes/base → themes/<new-theme-name>.
 //   - Rewrites the copy's theme.json to the new name/label.
+//   - Renames the copy's package.json to @vanblog/theme-<new-theme-name>.
 //   - Removes node_modules/ and dist/ from the copy (they will be
 //     reinstalled by the workspace).
 //   - Removes the screenshot.png reference from theme.json if absent.
@@ -62,6 +63,19 @@ themeJson.name = name;
 themeJson.label = name;
 if (!existsSync(join(dest, 'screenshot.png'))) delete themeJson.screenshot;
 writeFileSync(themeJsonPath, JSON.stringify(themeJson, null, 2) + '\n');
+
+// Rename the package. pnpm installs fine with two workspace packages of the
+// same name, but every `pnpm --filter @vanblog/theme-base <cmd>` (the cache
+// e2e test uses it) would then run in the copy as well.
+const pkgJsonPath = join(dest, 'package.json');
+let pkgJson;
+try {
+  pkgJson = JSON.parse(readFileSync(pkgJsonPath, 'utf8'));
+} catch (err) {
+  fail(`failed to parse ${pkgJsonPath}: ${err.message}`);
+}
+pkgJson.name = `@vanblog/theme-${name}`;
+writeFileSync(pkgJsonPath, JSON.stringify(pkgJson, null, 2) + '\n');
 
 console.log(`theme-init: ✓ themes/${name}/ ready`);
 console.log('');

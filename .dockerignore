@@ -1,7 +1,9 @@
 node_modules
 **/node_modules/
 .pnpm-store
+# 这里的模式只匹配相对仓库根的完整路径(不是 .gitignore 语义),嵌套的要单列。
 pb_data
+vault/pb_data
 caddy_data
 .git
 .reasonix
@@ -15,3 +17,11 @@ docs/.site
 # DreamCat 主题只在正式环境经主题卷(/var/lib/vanblog/themes)安装,不进镜像:
 # 它依赖仓外的 @vanblog/mdui-lite dist,混进 astro-build 的逐主题循环会整条构建失败。
 themes/dreamcat
+# vault/ 是整目录 COPY 进 go-build 的:本地二进制和开发库每变一次,那一层就要
+# 重建(重新 go build)。没有任何构建阶段读它们。
+vault/bin
+# 凭据与私有资料,不进构建上下文(远程 builder / 共享 daemon 下尤其要紧)。
+**/.env
+**/.mcp.json
+refs/
+docker/ocr-review/ocr-config.json

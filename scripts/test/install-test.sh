@@ -72,7 +72,7 @@ pick_free_port() {
     local port
     while : ; do
         port=$((18080 + RANDOM % 1000))
-        if ! ss -tlnp 2>/dev/null | grep -q ":${port} "; then
+        if ! grep -q ":${port} " < <(ss -tlnp 2>/dev/null); then
             echo "$port"
             return 0
         fi
@@ -211,7 +211,7 @@ info ""
 info "=== 阶段 4: 诊断 + 容器详情 ==="
 
 cd "$VANBLOG_BASE_PATH" || { info "无法进入 $VANBLOG_BASE_PATH"; exit 1; }
-if docker compose ps --format '{{.Status}}' 2>/dev/null | grep -q "Up"; then
+if grep -q "Up" < <(docker compose ps --format '{{.Status}}' 2>/dev/null); then
     assert_ok "diagnose: 容器运行中"
 else
     assert_fail "diagnose: 容器未运行"
