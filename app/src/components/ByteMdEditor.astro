@@ -23,7 +23,9 @@ const { initialContent = '', mediaConfig } = Astro.props
   import { normalizeImage, type MediaConfig } from '../lib/media/normalizeImage';
   import { rehypeEnhance } from '../lib/markdown/plugins/rehype-enhance';
   import { rehypeCodeBlock } from '../lib/markdown/plugins/rehype-code-block';
+  import { copyWithFeedback } from '../lib/markdown/code-copy';
   import { remarkContainer } from '../lib/markdown/plugins/remark-container';
+  import { remarkBareDirective } from '../lib/markdown/plugins/remark-bare-directive';
   import 'katex/dist/katex.css';
   import { getClient } from '@vanblog/sdk/browser';
 
@@ -157,17 +159,10 @@ const { initialContent = '', mediaConfig } = Astro.props
     ]},
   };
 
-  // 复制按钮事件绑定
+  // 复制按钮事件绑定:取码和 ✓ 反馈在平台 helper 里,和前台主题同一个口径。
   function bindCopyBtns(markdownBody: HTMLElement) {
     markdownBody.querySelectorAll<HTMLElement>('.code-copy-btn').forEach((btn) => {
-      btn.onclick = () => {
-        const code = btn.closest('.code-block-wrapper')?.querySelector('code')?.textContent;
-        if (!code) return;
-        navigator.clipboard.writeText(code).then(() => {
-          btn.textContent = '✓';
-          setTimeout(() => btn.textContent = '复制', 1500);
-        });
-      };
+      btn.onclick = () => copyWithFeedback(btn, '复制');
     });
   }
 
@@ -179,9 +174,10 @@ const { initialContent = '', mediaConfig } = Astro.props
     const plugins = [
       gfm(), highlight(), math(), frontmatter(), mediumZoom(), mermaid(),
       emoji(),
-      { rehype: (p: any) => p.use(rehypeEnhance) },
+      // permalink: false——预览里用不上标题永久链接,点了还会改后台页面的 hash。
+      { rehype: (p: any) => p.use(rehypeEnhance, { permalink: false }) },
       { rehype: (p: any) => p.use(rehypeCodeBlock), viewerEffect: ({ markdownBody }: any) => bindCopyBtns(markdownBody) },
-      { remark: (p: any) => p.use(remarkDirective).use(remarkContainer) },
+      { remark: (p: any) => p.use(remarkDirective).use(remarkContainer).use(remarkBareDirective) },
       { actions: [moreAction, imgAction(), containerAction] },
     ];
 
@@ -218,6 +214,66 @@ const { initialContent = '', mediaConfig } = Astro.props
 </script>
 
 <style is:global>
+  /* ── 预览里的代码块。标记是平台管线输出的(app/src/lib/markdown/plugins/rehype-code-block.ts):
+     pre.code-block-wrapper > (div.code-header + code),每行一层 .code-line[data-line],行号不是文本。
+     前台由各主题自己出样式,这里给编辑器预览一份:工具条是一条,行号列用 ::before 画。 ── */
+  #bytemd-editor .code-block-wrapper {
+    margin: 1em 0;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    /* bytemd 给代码的是固定色,不跟暗色走;盒底色跟了主题,字色也得跟,否则暗色下看不见 */
+    color: var(--text);
+    background: var(--surface);
+    overflow: hidden;
+  }
+  #bytemd-editor .code-block-wrapper .code-header {
+    padding: 2px 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  #bytemd-editor .code-block-wrapper code {
+    display: block;
+    padding: 12px 16px;
+    overflow-x: auto;
+    /* 行间留着换行文本(给没有行号样式的场合保底):这里让它可折叠,不占行 */
+    white-space: normal;
+  }
+  #bytemd-editor .code-line {
+    display: flex;
+    align-items: flex-start;
+    white-space: pre;
+  }
+  #bytemd-editor .code-line::before {
+    content: attr(data-line);
+    flex-shrink: 0;
+    min-width: 2.25em;
+    padding-right: 12px;
+    margin-right: 12px;
+    text-align: right;
+    user-select: none;
+    -webkit-user-select: none;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  /* 行号不给读屏(alternative text 语法);不支持的浏览器退回上面那条,照常显示行号 */
+  @supports (content: attr(data-line) / "") {
+    #bytemd-editor .code-line::before {
+      content: attr(data-line) / "";
+    }
+  }
+  #bytemd-editor .code-line-content {
+    flex: 1;
+    min-width: 0;
+  }
+  #bytemd-editor .code-copy-btn {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
   .vb-emoji-container {
     position: absolute;
     top: 100%;

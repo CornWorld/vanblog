@@ -1,4 +1,4 @@
-/* UPSTREAM: packages/website/styles/toc.css@4b488500be8100b19772ec00d8315f343a6ac21e
+/* UPSTREAM: packages/website/styles/toc.css@81b868f4d568c8accff62b9c35d0e556d1e7970d
  */
 /* dark 6 级标题灰阶渐变,保留 upstream literal */
 .dark .markdown-navigation .title-level1 {
@@ -50,6 +50,12 @@
   line-height: 2em;
   padding-right: 1.8em;
   cursor: pointer;
+  text-decoration: none; /* 上游 c6959ea6:目录项是真 <a>,不带下划线 */
+}
+
+.markdown-navigation .title-anchor:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 .markdown-navigation .title-anchor:hover,

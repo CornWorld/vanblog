@@ -22,6 +22,7 @@ import { getPackFrontend } from '@vanblog/base/lib/pack-frontend';
 import type { Site, Post } from '@vanblog/sdk';
 import themeMeta from '../../../theme.json';
 import Head from '@vanblog/base/layouts/partials/Head.astro';
+import '../../styles/markdown.css';
 
 interface Props {
   title: string;
@@ -119,5 +120,15 @@ const paletteTypeMap = buildPaletteTypeMap(
     {packFrontend.contributions.filter((item) => item.scope === 'public').flatMap((item) => item.scripts).map((src) => (
       <script is:inline type="module" src={src} data-vanblog-pack-script></script>
     ))}
+    <script>
+      import { copyWithFeedback } from '@vanblog/base/lib/markdown/code-copy';
+
+      // 平台管线给每个代码块输出 <button class="code-copy-btn">,点击行为由主题在客户端绑。
+      // 文档级委托:文章、关于两个 Markdown 页面共用。
+      document.addEventListener('click', (e) => {
+        const btn = (e.target as HTMLElement).closest?.('.code-copy-btn');
+        if (btn) copyWithFeedback(btn, '复制');
+      });
+    </script>
   </body>
 </html>

@@ -5,6 +5,10 @@ import type { Root } from "mdast";
  * Remark plugin: transforms :::tip / :::warning / :::info / :::danger
  * container directives into div containers.
  * REQUIRES remark-directive loaded BEFORE this plugin.
+ *
+ * 标题段落带类型类(`<p class="custom-container-title tip">提示</p>`),主题按类型配图标和
+ * 配色时用得上。自己写标题用 `:::tip{title="自己写的标题"}`:只换标题文字,类型类还是 tip。
+ * `:::tip 自己写的标题` 这种空格写法解析器不认,整段按普通文字输出。
  */
 export function remarkContainer() {
   const titles: Record<string, string> = {
@@ -24,19 +28,16 @@ export function remarkContainer() {
         children?: unknown[];
       };
       if (node.type !== "containerDirective") return;
-      const title =
-        (node.attributes?.title as string) ||
-        titles[node.name ?? ""] ||
-        node.name ||
-        "";
+      const type = node.name || "";
+      const title = (node.attributes?.title as string) || titles[type] || type;
       node.data = node.data || {};
       node.data.hName = "div";
       node.data.hProperties = {
-        class: "custom-container " + (node.name || ""),
+        class: "custom-container " + type,
       };
       (node.children ??= [] as unknown[]).unshift({
         type: "paragraph",
-        data: { hProperties: { class: "custom-container-title" } },
+        data: { hProperties: { class: ("custom-container-title " + type).trim() } },
         children: [{ type: "text", value: title }],
       });
     });

@@ -1,4 +1,4 @@
-/* UPSTREAM: packages/website/styles/github-markdown.css@4b488500be8100b19772ec00d8315f343a6ac21e
+/* UPSTREAM: packages/website/styles/github-markdown.css@81b868f4d568c8accff62b9c35d0e556d1e7970d
  */
 .dark .markdown-body {
   color-scheme: dark;
@@ -1081,6 +1081,16 @@ body .markdown-body .code-block-wrapper::-webkit-scrollbar-thumb {
   cursor: pointer;
   transition: background-color 0.2s ease-in-out;
   border-radius: 4px;
+  /* 上游 0a467331:控件是真 <button>,这几条抵消按钮默认外观,视觉与之前的 div 一致 */
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  display: inline-block;
+  appearance: none;
+  -webkit-appearance: none;
 }
 
 .markdown-body .code-copy-btn:hover {
@@ -1095,4 +1105,74 @@ body .markdown-body .code-block-wrapper::-webkit-scrollbar-thumb {
   content: url("data:image/svg+xml,%3Csvg%0Awidth%3D%2214%22%0Aheight%3D%2214%22%0AviewBox%3D%220%200%2015%2019%22%0Afill%3D%22currentColor%22%0Axmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%0A%3E%0A%3Cpath%0A%20%20d%3D%22M11.0475%200.905273H1.67197C0.812542%200.905273%200.109375%201.60844%200.109375%202.46787V13.406H1.67197V2.46787H11.0475V0.905273ZM13.3914%204.03046H4.79716C3.93773%204.03046%203.23456%204.73363%203.23456%205.59306V16.5312C3.23456%2017.3906%203.93773%2018.0938%204.79716%2018.0938H13.3914C14.2509%2018.0938%2014.954%2017.3906%2014.954%2016.5312V5.59306C14.954%204.73363%2014.2509%204.03046%2013.3914%204.03046ZM13.3914%2016.5312H4.79716V5.59306H13.3914V16.5312Z%22%0A%20%20fill%3D%22%236f7177%22%0A%3E%3C%2Fpath%3E%0A%3C%2Fsvg%3E");
   display: inline-block;
   padding: 4px 8px;
+}
+
+/* ── 行号(上游 95ae35e0)。平台管线只给每行打一层 .code-line[data-line],行号不是文本、
+   行间换行保留(app/src/lib/markdown/plugins/code-block-lines.ts),行号列在这里用 ::before 画。
+   上游是 .code-line-number 元素、亮暗各一条颜色规则;这里并成一条走 token。 ── */
+.markdown-body pre code:has(.code-line) {
+  display: block;
+  /* 行间的换行文本要留给没有行号样式的场合,这里让它可折叠、不占行。
+     !important 压过 upstream-globals.css 的 `pre, code { white-space: pre-wrap !important }`。 */
+  white-space: normal !important;
+}
+.markdown-body .code-line {
+  display: flex;
+  align-items: flex-start;
+  white-space: pre-wrap; /* 代码换行跟主题走(全局 pre-wrap);上游写的是 pre */
+}
+.markdown-body .code-line::before {
+  content: attr(data-line);
+  flex-shrink: 0;
+  min-width: 2.25em;
+  padding-right: 12px;
+  margin-right: 12px;
+  text-align: right;
+  user-select: none;
+  -webkit-user-select: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted); /* upstream literal: #57606a 亮 / #9b9b9b 暗 */
+  border-right: 1px solid var(--border); /* upstream literal: #d0d7de 亮 / #3e4145 暗 */
+}
+/* 行号不给读屏(上游是 aria-hidden 的文本;生成内容用 alternative text 语法表达同一意思) */
+@supports (content: attr(data-line) / "") {
+  .markdown-body .code-line::before {
+    content: attr(data-line) / "";
+  }
+}
+.markdown-body .code-line-content {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ── 跟进上游 81b868f4(mermaid 暗色一段未搬:平台另有实现) ── */
+.markdown-body u {
+  text-decoration: underline; /* 上游 d34ee41b(#490):reset 可能吃掉 <u> 的下划线 */
+}
+
+/* 标题末尾的永久链接(上游 c6959ea6;标记由平台管线输出,见 app/src/lib/markdown/plugins/rehype-enhance.ts) */
+.markdown-body .markdown-heading .heading-permalink {
+  margin-left: 0.4em;
+  font-weight: 400;
+  font-size: 0.85em;
+  color: var(--text-muted); /* upstream literal: --color-fg-muted */
+  text-decoration: none;
+  user-select: text;
+}
+
+.markdown-body .markdown-heading .heading-permalink:hover,
+.markdown-body .markdown-heading .heading-permalink:focus {
+  color: var(--accent); /* upstream literal: --color-accent-fg */
+}
+
+/* remark-rehype 给脚注列表加的隐藏标题(class="sr-only");类名来自 HTML 字符串,Tailwind 扫不到,手写 */
+.markdown-body .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  word-wrap: normal;
+  border: 0;
 }

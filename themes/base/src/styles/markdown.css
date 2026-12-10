@@ -1,0 +1,64 @@
+/*
+ * base 主题 · Markdown 渲染面的最少样式。
+ *
+ * 标记由平台管线输出(app/src/lib/markdown/),每个主题拿到的都一样;主题自己出样式时
+ * 照这几个类名写即可。base 不求好看,只保证三样东西不坏:
+ * - 行号在代码左边成列。管线只给每行打一层 .code-line[data-line],行号不是文本——
+ *   没有下面这段 CSS 时代码照常显示,只是没有行号;
+ * - 复制按钮像文字链接,不像默认按钮;
+ * - 标题末尾的永久链接 "#" 不抢标题的视觉。
+ * 颜色只用调色盘的 --color-* token(palette.css 提供)。
+ */
+
+/* 行间留着换行文本(给没有行号样式的场合保底):这里让它可折叠,不占行。 */
+pre code:has(.code-line) {
+  display: block;
+  white-space: normal;
+}
+.code-line {
+  display: flex;
+  align-items: flex-start;
+  white-space: pre;
+}
+.code-line::before {
+  content: attr(data-line);
+  flex-shrink: 0;
+  min-width: 2.25em;
+  padding-right: 12px;
+  margin-right: 12px;
+  text-align: right;
+  user-select: none;
+  -webkit-user-select: none;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+/* 行号不给读屏(alternative text 语法);不支持的浏览器退回上面那条,照常显示行号 */
+@supports (content: attr(data-line) / "") {
+  .code-line::before {
+    content: attr(data-line) / "";
+  }
+}
+.code-line-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.code-copy-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.heading-permalink {
+  margin-left: 0.4em;
+  font-weight: 400;
+  font-size: 0.85em;
+  text-decoration: none;
+  color: var(--color-text-muted);
+}
+.heading-permalink:hover,
+.heading-permalink:focus {
+  color: var(--color-accent);
+}
