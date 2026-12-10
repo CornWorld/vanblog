@@ -73,6 +73,14 @@ jobs:
       - name: Themes integration (base-alias resolution)
         run: pnpm --filter vanblog-app test:themes
 
+      # 平台 Markdown 管线的输出:所有主题和后台编辑器预览吃的是同一份。
+      - name: Markdown pipeline (shared by every theme + editor preview)
+        run: pnpm --filter vanblog-app test:markdown
+
+      # 主题里的纯函数单测(Markdown 消毒的对抗样例等)。
+      - name: Theme unit tests
+        run: pnpm --filter @vanblog/theme-vanblog test
+
       - name: Pack + theme lifecycle (hermetic, no processes)
         run: pnpm --filter vanblog-app test:lifecycle
 
@@ -107,7 +115,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        target: [prod, dev]
+        target: [prod, dev, prod-artalk]
     steps:
       - uses: actions/checkout@v7
 
@@ -252,6 +260,43 @@ jobs:
       - name: Cleanup
         if: always()
         run: docker rm -f -v vanblog-e2e || true
+
+  # ── Bundled Artalk: boot the prod-artalk image built in this run and walk
+  #    from /setup (enable Artalk) → restart → post a comment → comment-count
+  #    API returns a number. Guards the sidecar wiring (readiness probe, data
+  #    dir inside the volume, config path, site auto-creation). ──
+  e2e-artalk:
+    needs: docker
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull image built in this run
+        run: docker pull "ghcr.io/${GITHUB_REPOSITORY,,}:prod-artalk-${{ github.sha }}"
+
+      # KEEP=1:失败时容器留着,下一步才打得出日志(正常由脚本自己清理)。
+      - name: Artalk e2e (setup → restart → comment → count)
+        env:
+          E2E_ARTALK_KEEP: "1"
+        run: bash scripts/test/e2e-artalk.sh "ghcr.io/${GITHUB_REPOSITORY,,}:prod-artalk-${{ github.sha }}" 8080
+
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs vb-e2e-artalk 2>&1 | tail -120
+
+      - name: Cleanup
+        if: always()
+        run: docker rm -f -v vb-e2e-artalk || true
 
   # ── Lint Go backend (go vet -all + golangci-lint gate) ──
   lint:
