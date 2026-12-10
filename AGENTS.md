@@ -23,6 +23,8 @@ cd themes/<name> && pnpm check       # astro check 类型
 cd vault && go test ./...            # Go 后端
 cd vault && go build -o bin/vanblog . # pb 二进制
 node scripts/build/theme-init.mjs <name>   # 脚手架新主题
+pnpm --filter vanblog-app test:markdown  # 平台 Markdown 管线单测
+pnpm --filter @vanblog/theme-vanblog test # vanblog 主题单测
 ```
 
 本机 `docker build`:本网络不可达 `proxy.golang.org` 时, 必须带

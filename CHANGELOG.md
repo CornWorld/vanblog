@@ -73,6 +73,7 @@
 - `make -C vault pbtypes`：不起服务也能生成 PocketBase 的 JSVM 类型声明（`vault/pb_data/types.d.ts`）。`vault/pb_hooks/lib/vanblog.d.ts` 的引用路径改到 0.40 的位置。
 - `theme-init.mjs` 给新主题的 `package.json` 改名（`@vanblog/theme-<name>`）。
 - Dockerfile 新增 `workspace-manifests` 阶段，依赖层预拷 `themes/` 下所有 `package.json`：往镜像里加第三个主题不用再改 Dockerfile。
+- `pnpm-workspace.yaml` 改显式枚举 `themes/base`、`themes/vanblog`：被 `.gitignore` 排除的 `themes/dreamcat/` 本地副本（规范源独立仓）不再被根 `pnpm install` 扫进根 lockfile；`theme-init` 自动把新主题登记进显式列表，新增 `scripts/dev/sync-dreamcat.sh` 同步独立仓副本并独立安装。
 - `.dockerignore` 排除 `vault/pb_data`、`vault/bin`、`.env`、`.mcp.json`、`refs/` 和 OCR 配置。
 - CI 增加主题单测、管线单测和 `vanblog.sh` 卸载的单测。
 - shellcheck 0.12 的 SC2337（`pipefail` 下 `cmd | grep -q` 的退出码有竞态）四处改成 `grep -q … < <(cmd)`：`vanblog.sh`、`scripts/test/e2e-journey.sh` 各一处，`scripts/test/install-test.sh` 两处。

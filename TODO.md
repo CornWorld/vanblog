@@ -6,16 +6,16 @@
 
 ## 1. 安全与数据
 
-- [ ] **私有分类不生效。** 分类的 private / password 只存在于 schema 和后台勾选框。文章的可见性规则只看文章自己的 `private` 字段，`vault/internal/article/unlock.go`、`visibility.go` 里没有分类这一维，私有分类下的公开文章照常可见。实现形态（规则里关联分类，还是写入时传播到文章）要先定。涉及 `vault/pb_migrations/`。
-- [ ] **HTML 消毒有两套实现，归哪一层没定。** `vanblog` 主题的 `themes/vanblog/src/lib/sanitizeHtml.ts`（对抗样例齐）和 `base` 主题的 `themes/base/src/lib/sanitizeHtml.ts`（原先是文章页里的一段内联函数，2026-12-10 抽出来，关于页也用上了）。合并到平台管线（`app/src/lib/markdown/`，两个主题已经从这里取 `renderMarkdown`）最顺，但 `base` 现在连 `<iframe>` 一起删，统一后要按 vanblog 的口径放行 iframe。动 `app/src/lib/**` 前先确认。
+- [ ] **私有分类不生效（锁定）。** 分类的 private / password 只存在于 schema 和后台勾选框。文章的可见性规则只看文章自己的 `private` 字段，`vault/internal/article/unlock.go`、`visibility.go` 里没有分类这一维，私有分类下的公开文章照常可见。实现形态（规则里关联分类，还是写入时传播到文章）要先定。涉及 `vault/pb_migrations/`。2026-12-10 定向：继续锁定，只标状态。
+- [ ] **HTML 消毒归层已定平台层，迁移未做。** 2026-12-10 定归平台管线（`app/src/lib/markdown/`）：以 `themes/vanblog/src/lib/sanitizeHtml.ts`（对抗样例齐）为底换解析器白名单、收掉 `sanitizeHtml.test.ts` 的 6 缺口，删两主题自备实现与调用点，`base` 的 iframe 口径按 vanblog 放行；编辑器预览同管线自动覆盖。`app/src/lib/**` 禁区，动手前先确认流程（见 §1 下条与迁移批次说明）。
 - [ ] **Markdown 消毒有 6 类已知缺口。** `themes/vanblog/src/lib/sanitizeHtml.ts` 是正则黑名单，对抗样例在 `sanitizeHtml.test.ts` 里用 `test.todo` 登记：斜杠当属性分隔符（`<svg/onload=…>`）、协议名里夹 Tab/换行、不带引号的属性值、HTML 实体编码的协议、`data:text/html` 值里带 `<`、`<style>` 原样保留。黑名单只能越列越长，收口要换成解析器 + 白名单。
 
 ## 2. 发布与运维
 
-- [ ] **CI 的改动还没在 GitHub 上跑过。** 矩阵里的 `prod-artalk`、新的 `e2e-artalk` job、`test:markdown` 这一步都只在本地验证过（镜像和脚本逐个跑通），合并后看第一次 Test Build。
+
 - [ ] **文档站构建还有三条告警，外加 `caddyfile` 代码块没有语法高亮。** 告警是：`i18n` 集合为空（`src/content/i18n/` 是空目录）、starlight 的 i18n loader 找不到文件、`docs → 404` 条目不存在。之前的 `Duplicate id` 告警已经不出现了。都不影响构建。高亮是因为 shiki 没有 caddyfile 语法，`reverse-proxy.md`、`deployment.md` 里各有一段。
 - [ ] **`prod-edge` 镜像停在 10-20。** 10-22 那次 Test Build 因 npmjs 503 失败，之后 main-go 又进了提交。重跑一次。
-- [ ] **v1.0.0 之后积了一批提交没发版。** 2026-12-09 时 `main-go` 上是 14 个，之后还有文档清理那一批。依赖升级和对齐上游这一批 2026-12-10 在 `deps-upgrade` 上拆成了 12 个提交，还没推送、没合并。
+- [ ] **v1.0.0 之后积了一批提交没发版。** 2026-12-09 时 `main-go` 上是 14 个，之后还有文档清理那一批。依赖升级与对齐上游这批已于 2026-12-10 推送并合并到 `main-go`（`bd8fe62b` 起共 13 个提交，含 workspace 显式枚举 `e09e97f0`），只差切版本发版。
 - [ ] **文档站部署没自动化。** 站点在 `docs.vanblog.corn.im`（Pages 项目 `vanblog-docs`，Direct Upload，没连 Git）。现在每次改文档要手动 `wrangler pages deploy`，想自动化就给 `docs.yml` 加一个带 `CLOUDFLARE_API_TOKEN` 的部署步骤。
 - [ ] **PocketBase 生成的 `types.d.ts` 自带 3 处类型错误。** `make -C vault pbtypes` 之后对这个文件跑 `tsc`（关掉 `skipLibCheck`）可以复现：第 1400 行缺 `declare`、`rootFS` 和 `fieldWithType` 两个接口继承不兼容。给 `pb_hooks` 配类型检查时要开 `skipLibCheck`。
 - [ ] **ARM 镜像只在 Docker Desktop（Apple Silicon）上验证过。** 构建、旅程、Artalk 链路都跑通了；别的 ARM 机器没试。
@@ -34,10 +34,10 @@
 
 ### 后台与平台
 
-- [ ] 52efe44f：每页文章数做成站点设置（上游钳 1–50）。现在 `themes/vanblog/src/lib/home.ts` 的 `perPage` 默认 5，写死。要加字段、后台表单（`⚠ 禁区`）、主题首页传参。
-- [ ] 01d7344c：分类可排序。categories 加 order 字段，后台加上下移，导航和分类页按它排。涉及 `vault/pb_migrations/` 和 `app/src/pages/admin/categories.astro`（`⚠ 禁区`）。
-- [ ] b35d023e：分类可隐藏。加 hidden 字段，导航、分类页、sitemap 过滤。涉及路径同上。
-- [ ] 3a94e2a0：文章题头图。og:image 已经按 `posts.meta` 的 cover / image / ogImage 出了，缺后台编辑字段和文章页头部展示（上游 `PostCard` 的 `ArticleCover`，主题侧没搬）。
+- [ ] 52efe44f：每页文章数做成站点设置（上游钳 1–50，**锁定**）。现在 `themes/vanblog/src/lib/home.ts` 的 `perPage` 默认 5，写死。要加字段、后台表单（`⚠ 禁区`）、主题首页传参。
+- [ ] 01d7344c：分类可排序（**锁定**）。categories 加 order 字段，后台加上下移，导航和分类页按它排。涉及 `vault/pb_migrations/` 和 `app/src/pages/admin/categories.astro`（`⚠ 禁区`）。
+- [ ] b35d023e：分类可隐藏（**锁定**）。加 hidden 字段，导航、分类页、sitemap 过滤。涉及路径同上。
+- [ ] 3a94e2a0：文章题头图。og:image 已经按 `posts.meta` 的 cover / image / ogImage 出了，后台编辑页也有 cover 字段（`app/src/pages/admin/edit/[id].astro`），缺文章页头部展示（上游 `PostCard` 的 `ArticleCover`，主题侧没搬）。
 - [ ] bdf10c19：后台加 GA ID 字段，粘贴时自动规范化。schema 有 `gaAnalysisId`，主题会消费，后台 `site.astro` 没有入口（`⚠ 禁区`）。
 - [ ] b7f4c8bc：标签输入一次粘贴多个，逗号、分号、换行分隔。`app/src/pages/admin/edit/[id].astro`（`⚠ 禁区`）。
 - [ ] 14d38643：友链页导语、申请友链说明、关于页标题可配置。走主题的 theme settings，现在写死在 `link.astro`、`about.astro`。
@@ -46,8 +46,6 @@
 - [ ] 36d00398 / 627890da / 83e76931 / 39a46e99：编辑器加固——mermaid 残留节点、输入时报错、改样式卡死、`<!-- more -->` 后回车卡死。`app/src/components/ByteMdEditor.astro`。未复现。
 - [ ] 42234777：窄屏编辑器保留常用格式按钮（可选，先复现）。`ByteMdEditor.astro`。
 - [ ] d82d947c：回车和多行粘贴自动补行尾双空格（可选，默认关）。`ByteMdEditor.astro`。
-- [ ] 带内容的行内指令没有渲染规则。`:name[内容]` 渲染成块级 `<div>`，前后的段落被切成两个空 `<p>`（2026-12-10 核实，`remark-directive` 3.x 时就这样；只有名字的指令已经按原文输出）。要么给个行内元素的渲染规则，要么明确不支持。`app/src/lib/markdown/`（`⚠ 禁区`，动之前先确认）。
-- [ ] `:::tip 标题` 这种空格写法解析器不认，整段按文字输出。支持的是 `:::tip{title="标题"}`；编辑器「高亮块」按钮插入的是不带标题的 `:::tip`。要不要兼容空格写法，先定。同在 `app/src/lib/markdown/`。
 
 ### 要先做产品判断
 
