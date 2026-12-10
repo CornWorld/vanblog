@@ -17,12 +17,13 @@
 // - Nav / Footer / BackToTop 组件（用纯 HTML nav 替代）
 // - JSON-LD（非必需）
 
-import { safe, stripMarkdown, buildPaletteTypeMap } from '@vanblog/sdk';
+import { safe, stripMarkdown, buildPaletteTypeMap, postMetaString } from '@vanblog/sdk';
 import { getPackFrontend } from '@vanblog/base/lib/pack-frontend';
 import type { Site, Post } from '@vanblog/sdk';
 import themeMeta from '../../../theme.json';
 import Head from '@vanblog/base/layouts/partials/Head.astro';
 import '../../styles/markdown.css';
+import 'katex/dist/katex.css';
 
 interface Props {
   title: string;
@@ -78,6 +79,7 @@ const paletteTypeMap = buildPaletteTypeMap(
       palettes={paletteTypeMap}
       ogTitle={post?.title || title}
       ogType={post ? 'article' : 'website'}
+      ogImage={postMetaString(post?.meta, 'cover', 'image', 'ogImage')}
     />
   </head>
   <body>
