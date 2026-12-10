@@ -20,9 +20,13 @@
 
 # --- Stage 0: Workspace manifests only ---
 # The package.json set the image installs: root + sdk + app + every theme.
-# themes/ is copied whole and pruned, so adding themes/<name>/ needs no change
-# here. Without this a new theme reached astro-build with no node_modules of
-# its own and built off whatever the root hoist happened to provide.
+# themes/ is copied whole and pruned to package.json files. NOTE: pnpm-workspace.yaml
+# enumerates themes explicitly (themes/base, themes/vanblog), so adding
+# themes/<name>/ DOES need a workspace entry (theme-init registers it) and a
+# regenerated lockfile, or the frozen install below fails. theme.json-only
+# files are pruned here; themes/<name>/astro.config.mjs is copied again in a
+# later stage. Without this a new theme reached astro-build with no
+# node_modules of its own and built off whatever the root hoist happened to provide.
 FROM alpine:3.24 AS workspace-manifests
 WORKDIR /build
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc ./
