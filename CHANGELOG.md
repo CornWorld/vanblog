@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### 依赖升级（2026-12-11 复测后升）
+
+- TypeScript `^5.9.3` → `^6.0.3`（根/app/sdk/lab/docs 五个 manifest）：隔离实测 app/base/vanblog 的 `astro check` 均 0 错误；sdk 的 `test:models:types` 加 `--ignoreConfig`（TS 6 新增 TS5112)。此前「TS 6 破锁定区」的说法是与 pnpm 12 混测的误判（当时 222 个错误全是 hoist 丢失），1.1.0 节里那句归因更正于此。TS 7 仍被 `astro check` 拒绝。
+- pnpm `10.28.0` → `12.29.0`：pnpm 12 删除 `shamefully-hoist`，改走 `pnpm-workspace.yaml` 的 `publicHoistPattern: ['*']`（写 `.npmrc` 的 `public-hoist-pattern` 实测不生效）；`minimumReleaseAge: 0` 关掉默认的「拒绝 1 天内发布的包」策略（lockfile 冻结评审，防发布窗口卡 CI）；构建脚本许可迁到 `allowBuilds`（esbuild、sharp、@google/genai、protobufjs）；Dockerfile 两处 pnpm 钉子同步为 12.29.0。
+
 ## [1.1.0] — 2026-12-11
 
 - 文档与生态治理：质量审查 agent（`#agent_doc-reviewer`）、重复内容标准（`docs/quality/doc-standard.md`）、检测脚本（`scripts/check/doc-dup-check.mjs`）、去 AI 味写作 skill（`.agents/skills/de-ai-write`）、用户文档分层（reference / guide / faq）、README 门面、LICENSE、SECURITY、Issue 模板、CONTRIBUTING。
