@@ -237,7 +237,7 @@ RUN apk add --no-cache curl && \
 # --- Stage 7: DEV image (plain prod capability) ---
 FROM prod AS dev
 
-RUN apk add --no-cache npm git && npm install -g pnpm@latest-10
+RUN apk add --no-cache npm git && npm install -g pnpm@12.29.0
 
 # Dev inherits the prod layout (NO symlink at /var/lib/vanblog/themes).
 # It is a drop-in substitute for prod: the dev scripts mount the same data
@@ -298,7 +298,7 @@ ENTRYPOINT ["/entrypoint.sh"]
 # Development image with bundled Artalk capability.
 FROM prod-artalk AS dev-artalk
 ARG NPM_MIRROR
-RUN apk add --no-cache npm git && if [ -n "$NPM_MIRROR" ]; then npm config set registry "$NPM_MIRROR"; fi && npm install -g pnpm@latest-10
+RUN apk add --no-cache npm git && if [ -n "$NPM_MIRROR" ]; then npm config set registry "$NPM_MIRROR"; fi && npm install -g pnpm@12.29.0
 RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent
 # Manifests first (see dev stage note): install only reruns on lockfile change.
 COPY --from=workspace-manifests /build/ /workspace/

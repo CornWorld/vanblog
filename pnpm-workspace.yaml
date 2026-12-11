@@ -6,6 +6,16 @@ packages:
   - "themes/vanblog"
   - "docs/.site"
 
-onlyBuiltDependencies:
-  - esbuild
-  - sharp
+# pnpm 12 删除 shamefully-hoist;公开提升必须写在这里(.npmrc 的 public-hoist-pattern 不生效,实测)。
+# app 锁定区代码靠根目录提升解析 codemirror、@astrojs/internal-helpers。
+publicHoistPattern:
+  - '*'
+
+# pnpm 12 默认 minimumReleaseAge 会拒绝刚发布 1 天内的包(含已锁定的新版),冻结安装的 CI 会被发布窗口卡住;依赖版本由 lockfile 冻结评审,故关掉。
+minimumReleaseAge: 0
+
+allowBuilds:
+  "@google/genai": true
+  esbuild: true
+  protobufjs: true
+  sharp: true

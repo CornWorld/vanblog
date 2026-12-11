@@ -47,6 +47,6 @@
     "@typescript-eslint/parser": "^8.62.0",
     "astro-eslint-parser": "^3.2.0",
     "eslint-plugin-astro": "^3.2.3",
-    "typescript": "^5.9.3"
+    "typescript": "^6.0.3"
   }
 }

@@ -22,7 +22,7 @@
   "scripts": {
     "build": "echo 'SDK is built in-tree via app Vite (noExternal); no standalone build needed' && exit 0",
     "dev": "echo 'SDK is built in-tree via app Vite (noExternal); no standalone build needed' && exit 0",
-    "test:models:types": "tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution bundler --skipLibCheck src/models/models.fixtures.ts",
+    "test:models:types": "tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution bundler --skipLibCheck --ignoreConfig src/models/models.fixtures.ts",
     "test:models:fixtures": "vite build --config models.fixtures.config.mjs && node .tmp/models-fixtures/models.fixtures.cjs; status=$?; rm -rf .tmp/models-fixtures; exit $status"
   },
   "dependencies": {
@@ -30,7 +30,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "typescript": "^5.7.0",
+    "typescript": "^6.0.3",
     "vite": "^8.4.2"
   }
 }
