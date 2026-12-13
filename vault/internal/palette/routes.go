@@ -6,12 +6,74 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/cornworld/vanblog/internal/theme"
 )
+
+var (
+	cssCommentRe = regexp.MustCompile(`(?s)/\*.*?\*/`)
+	cssTokenRe   = regexp.MustCompile(`--color-(bg|surface|text|accent)(-dark)?\s*:\s*([^;}\n]+)`)
+	safeColorRe  = regexp.MustCompile(`^(?:#[0-9a-fA-F]{3,8}|(?:rgb|rgba|hsl|hsla)\([0-9.,%\s/]+\))$`)
+)
+
+type palettePreview struct {
+	Bg      string `json:"bg,omitempty"`
+	Surface string `json:"surface,omitempty"`
+	Text    string `json:"text,omitempty"`
+	Accent  string `json:"accent,omitempty"`
+}
+
+// extractPalettePreview reads bg/surface/text/accent color tokens from a
+// palette's tokens.css so client pickers can render live color swatches.
+func extractPalettePreview(paletteDir, paletteType string) *palettePreview {
+	data, err := os.ReadFile(filepath.Join(paletteDir, "tokens.css"))
+	if err != nil {
+		return nil
+	}
+	cleaned := cssCommentRe.ReplaceAllString(string(data), "")
+	light := map[string]string{}
+	dark := map[string]string{}
+	for _, m := range cssTokenRe.FindAllStringSubmatch(cleaned, -1) {
+		key := m[1]
+		isDark := m[2] == "-dark"
+		val := strings.TrimSpace(m[3])
+		if !safeColorRe.MatchString(val) {
+			continue
+		}
+		if isDark {
+			dark[key] = val
+		} else {
+			light[key] = val
+		}
+	}
+	pick := func(key string) string {
+		if paletteType == "dark" {
+			if v := dark[key]; v != "" {
+				return v
+			}
+			return light[key]
+		}
+		if v := light[key]; v != "" {
+			return v
+		}
+		return dark[key]
+	}
+	p := &palettePreview{
+		Bg:      pick("bg"),
+		Surface: pick("surface"),
+		Text:    pick("text"),
+		Accent:  pick("accent"),
+	}
+	if p.Bg == "" && p.Surface == "" && p.Text == "" && p.Accent == "" {
+		return nil
+	}
+	return p
+}
 
 // New registers palette-related routes on the PB server.
 func New(app core.App) {
@@ -34,10 +96,12 @@ func servePalettes(e *core.RequestEvent) error {
 	}
 
 	type paletteMeta struct {
-		Name    string `json:"name"`
-		Label   string `json:"label,omitempty"`
-		Version string `json:"version,omitempty"`
-		Type    string `json:"type,omitempty"` // "dark" | "light" (atomic palette light/dark category)
+		Name        string          `json:"name"`
+		Label       string          `json:"label,omitempty"`
+		Version     string          `json:"version,omitempty"`
+		Type        string          `json:"type,omitempty"` // "dark" | "light" (atomic palette light/dark category)
+		Description string          `json:"description,omitempty"`
+		Preview     *palettePreview `json:"preview,omitempty"`
 	}
 
 	var palettes []paletteMeta
@@ -45,8 +109,9 @@ func servePalettes(e *core.RequestEvent) error {
 		if !entry.IsDir() {
 			continue
 		}
+		paletteDir := filepath.Join(root, entry.Name())
 		meta := paletteMeta{Name: entry.Name()}
-		jsonPath := filepath.Join(root, entry.Name(), "palette.json")
+		jsonPath := filepath.Join(paletteDir, "palette.json")
 		if data, err := os.ReadFile(jsonPath); err == nil {
 			var raw map[string]any
 			if json.Unmarshal(data, &raw) == nil {
@@ -59,8 +124,12 @@ func servePalettes(e *core.RequestEvent) error {
 				if v, ok := raw["type"].(string); ok {
 					meta.Type = v
 				}
+				if v, ok := raw["description"].(string); ok {
+					meta.Description = v
+				}
 			}
 		}
+		meta.Preview = extractPalettePreview(paletteDir, meta.Type)
 		palettes = append(palettes, meta)
 	}
 
