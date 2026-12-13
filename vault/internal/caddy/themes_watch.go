@@ -123,8 +123,13 @@ func (tw *themeWatcher) loop() {
 			}
 			timer = time.NewTimer(ThemeWatchDebounce)
 			debounceC = timer.C
-		case <-tw.watcher.Errors:
-			// Non-fatal; keep watching.
+		case err, ok := <-tw.watcher.Errors:
+			if !ok {
+				return
+			}
+			if err != nil {
+				slog.Warn("[caddy] themes watcher error", "err", err)
+			}
 		case <-debounceC:
 			timer = nil
 			debounceC = nil
