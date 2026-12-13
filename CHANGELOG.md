@@ -7,6 +7,12 @@
 
 ## [Unreleased]
 
+- 主题 `vanblog`：
+  - 修复锁定文章详情页 `PostCard` 的 `setContent` 函数 prop 在 Astro island 序列化丢失导致解锁后未重载的问题（客户端兜底 `window.location.reload()`）。
+  - 跟进上游 `3a94e2a0`（#595）：文章详情页新增题头图展示（`ArticleCover`），读取 `posts.meta` 的 `cover`/`image`/`ogImage`，锁定态自动隐藏。
+  - 跟进上游 `4b4c28ad`（#410）：首页概览改用 `articleOverviewMarkdown` 切分，无 `<!-- more -->` 时按 50 字符预算截断并补全跨界行内链接/图片。
+- SDK `stripMarkdown`：剥离 Markdown 符号前先将 `[text](url)` / `![alt](url)` 还原为纯文本，避免链接文字与 URL 粘连进摘要与 `meta description`。
+
 ## [1.2.0] — 2026-12-13
 
 ### GEO 与订阅

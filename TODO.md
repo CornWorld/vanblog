@@ -25,14 +25,12 @@
 ### 主题（`themes/vanblog/src/vendor/`）
 
 - [ ] 2b08bd42：手机端目录抽屉（可选）。`PostCard.tsx` 里已有简化版 TocMobile。
-- [ ] 4b4c28ad：没有 `<!-- more -->` 时摘要按 50 字硬切（上游 #410 是切在链接中间）。本仓走 SDK 的 `stripMarkdown(md, 50)`：去掉方括号后链接文字和 URL 连在一起留在摘要里，再硬切。上游的 `articleOverviewMarkdown`（把被切开的行内链接补完整）可以照搬，但 `stripMarkdown` 在 `sdk/src/` 里，改之前先看实际观感。
 
 ### 后台与平台
 
 - [ ] 52efe44f：每页文章数做成站点设置（上游钳 1–50，**锁定**）。现在 `themes/vanblog/src/lib/home.ts` 的 `perPage` 默认 5，写死。要加字段、后台表单（`⚠ 禁区`）、主题首页传参。
 - [ ] 01d7344c：分类可排序（**锁定**）。categories 加 order 字段，后台加上下移，导航和分类页按它排。涉及 `vault/pb_migrations/` 和 `app/src/pages/admin/categories.astro`（`⚠ 禁区`）。
 - [ ] b35d023e：分类可隐藏（**锁定**）。加 hidden 字段，导航、分类页、sitemap 过滤。涉及路径同上。
-- [ ] 3a94e2a0：文章题头图。og:image 已经按 `posts.meta` 的 cover / image / ogImage 出了，后台编辑页也有 cover 字段（`app/src/pages/admin/edit/[id].astro`），缺文章页头部展示（上游 `PostCard` 的 `ArticleCover`，主题侧没搬）。
 - [ ] bdf10c19：后台加 GA ID 字段，粘贴时自动规范化。schema 有 `gaAnalysisId`，主题会消费，后台 `site.astro` 没有入口（`⚠ 禁区`）。
 - [ ] b7f4c8bc：标签输入一次粘贴多个，逗号、分号、换行分隔。`app/src/pages/admin/edit/[id].astro`（`⚠ 禁区`）。
 - [ ] 14d38643：友链页导语、申请友链说明、关于页标题可配置。走主题的 theme settings，现在写死在 `link.astro`、`about.astro`。
@@ -66,7 +64,7 @@
 ## 评估过、不用动的上游提交
 
 - **已覆盖**（本仓已有等价实现或结构性规避）：2a748fd5 6aedc2e6 1031d29f 0138d30d 2aa91dc1 31dd250d aa4d5301 1f89b7e9 34bcbcbe 96df12e5 14c45c41 6b6d3b22 70a4636b ceff6d7c 81b868f4 d34ee41b 6f190091 5bc9a682 1cd8ca49 8728af40 fe9f8ace b423c432
-- **已跟进**（2026-12-10，主题面跟进到 `81b868f4`）：3df99629 023f60f9 7f53a481 bd27b45c 39644137 72a9ff27 c6959ea6 30dd8a58 09fd3faa 34a53e92 42a5ea69 d9709ccf 0a467331 c15efc25 13ff92b2 d9087b3e 20912592 727034f8 3802b53f
+- **已跟进**（2026-12-10，主题面跟进到 `81b868f4`）：3df99629 023f60f9 7f53a481 bd27b45c 39644137 72a9ff27 c6959ea6 30dd8a58 09fd3faa 34a53e92 42a5ea69 d9709ccf 0a467331 c15efc25 13ff92b2 d9087b3e 20912592 727034f8 3802b53f；2026-12-13 跟进 `3a94e2a0`（文章题头图 `ArticleCover`）、`4b4c28ad`（首页摘要 `articleOverviewMarkdown` 补全跨界行内链接）
 - **已评估（2026-12-13，上游 `81b868f4..93782cfb`，含 v1.0.0–v2.0.1）**：
   - 安全与缓存边界本仓已结构性覆盖：`#611/#613`（`article/unlock.go` 拒绝空密码与 private、`enrich.go` 匿名脱敏、`feed/visibility_test.go`）、`1be646aa`（`caddy` `/api/files/*` 已配 `CSP sandbox` + `nosniff`）、`v2.0.1` 缓存策略（`caddy/static_routes.go` 对 `/_astro/*` 走 `file_server` + `immutable` 缺文件直接 404，稳定静态走 `must-revalidate`）。
   - GEO & JSON Feed 已在 Go 侧落地：`vault/internal/feed/geo.go` 新增 `/llms.txt`、`/llms-full.txt`、`/feed.json`（JSON Feed v1.1）与 `/post/{slug}.md`（统一走 `article.FindPublicPosts` 防泄露）并纳入 Caddy `feedRootPaths` 与 `ReservedPaths`。
