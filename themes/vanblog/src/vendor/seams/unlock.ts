@@ -9,18 +9,29 @@
  * 上游 fix → 不涉及本文件。
  */
 import type { NavItem } from "../MarkdownTocBar";
+import type { ReadingStats } from "../../lib/readingTime";
 
 export type UnlockTocItem = Omit<NavItem, "index">;
 
 export type UnlockResult =
-  | { ok: true; html: string; tocItems?: UnlockTocItem[] }
+  | { ok: true; html: string; tocItems?: UnlockTocItem[]; readingStats?: ReadingStats }
   | { ok: false; message: string };
 
 /** 服务端自有端点的响应形状(见 src/pages/api/unlock.ts),字段存在性运行时仍校验。 */
 interface UnlockResponse {
   html?: unknown;
   tocItems?: unknown;
+  readingStats?: unknown;
   message?: unknown;
+}
+
+function parseReadingStats(raw: unknown): ReadingStats | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const rec = raw as Record<string, unknown>;
+  if (typeof rec.words === "number" && typeof rec.minutes === "number") {
+    return { words: rec.words, minutes: rec.minutes };
+  }
+  return undefined;
 }
 
 function parseTocItems(raw: unknown): UnlockTocItem[] | undefined {
@@ -60,6 +71,7 @@ export async function unlockPost(
         ok: true,
         html: typeof data?.html === "string" ? data.html : "",
         tocItems: parseTocItems(data?.tocItems),
+        readingStats: parseReadingStats(data?.readingStats),
       };
     }
     return {

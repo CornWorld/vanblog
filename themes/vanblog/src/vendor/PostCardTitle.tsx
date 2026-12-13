@@ -13,6 +13,8 @@
  */
 
 import { withBase } from "../lib/base";
+import { formatReadingStats } from "../lib/readingTime";
+import type { ReadingStats } from "../lib/readingTime";
 import Viewer from "./Viewer";
 
 /** 取到真数之前显示的占位(上游 utils/countPlaceholder.ts,d9087b3e)。 */
@@ -102,12 +104,18 @@ export function SubTitle(props: {
   openArticleLinksInNewWindow: boolean;
   /** SEAM: 服务端注入的当前浏览计数(上游 PostViewer 自取 res.viewer) */
   views?: number;
+  /** 主题设置 showViews: false 时隐藏浏览量 */
+  showViews?: boolean;
+  /** 文章字数与预计阅读时间(仅文章详情非锁定态展示) */
+  readingStats?: ReadingStats | null;
   /** 配了评论服务:计数取到之前显示「...」;没配评论服务就是 0,没有可取的东西。 */
   commentsConfigured?: boolean;
 }) {
   const iconSize = "16";
   const iconClass =
     "mr-1 fill-gray-400 dark:text-dark dark:group-hover:text-dark-hover group-hover:text-gray-900 ";
+  const readingSummary =
+    props.type === "article" ? formatReadingStats(props.readingStats) : "";
 
   const dataPath = useMemo(() => {
     if (props.type == "about") {
@@ -169,28 +177,51 @@ export function SubTitle(props: {
           </a>
         </span>
       )}
-      <span className="inline-flex px-2 items-center">
-        <span className={iconClass}>
-          <svg
-            viewBox="0 0 1024 1024"
-            version="1.1"
-            xmlns="http://www.w3.org/2000/svg"
-            p-id="15825"
-            width={iconSize}
-            height={iconSize}
-          >
-            <path
-              d="M942.2 486.2C847.4 286.5 704.1 186 512 186c-192.2 0-335.4 100.5-430.2 300.3-7.7 16.2-7.7 35.2 0 51.5C176.6 737.5 319.9 838 512 838c192.2 0 335.4-100.5 430.2-300.3 7.7-16.2 7.7-35 0-51.5zM512 766c-161.3 0-279.4-81.8-362.7-254C232.6 339.8 350.7 258 512 258c161.3 0 279.4 81.8 362.7 254C791.5 684.2 673.4 766 512 766z"
-              p-id="15826"
-            ></path>
-            <path
-              d="M508 336c-97.2 0-176 78.8-176 176s78.8 176 176 176 176-78.8 176-176-78.8-176-176-176z m0 288c-61.9 0-112-50.1-112-112s50.1-112 112-112 112 50.1 112 112-50.1 112-112 112z"
-              p-id="15827"
-            ></path>
-          </svg>
+      {props.showViews !== false && (
+        <span className="inline-flex px-2 items-center">
+          <span className={iconClass}>
+            <svg
+              viewBox="0 0 1024 1024"
+              version="1.1"
+              xmlns="http://www.w3.org/2000/svg"
+              p-id="15825"
+              width={iconSize}
+              height={iconSize}
+            >
+              <path
+                d="M942.2 486.2C847.4 286.5 704.1 186 512 186c-192.2 0-335.4 100.5-430.2 300.3-7.7 16.2-7.7 35.2 0 51.5C176.6 737.5 319.9 838 512 838c192.2 0 335.4-100.5 430.2-300.3 7.7-16.2 7.7-35 0-51.5zM512 766c-161.3 0-279.4-81.8-362.7-254C232.6 339.8 350.7 258 512 258c161.3 0 279.4 81.8 362.7 254C791.5 684.2 673.4 766 512 766z"
+                p-id="15826"
+              ></path>
+              <path
+                d="M508 336c-97.2 0-176 78.8-176 176s78.8 176 176 176 176-78.8 176-176-78.8-176-176-176z m0 288c-61.9 0-112-50.1-112-112s50.1-112 112-112 112 50.1 112 112-50.1 112-112 112z"
+                p-id="15827"
+              ></path>
+            </svg>
+          </span>
+          <Viewer shouldAddViewer={props.type != "overview"} id={String(props.id)} initial={props.views ?? 0} />
         </span>
-        <Viewer shouldAddViewer={props.type != "overview"} id={String(props.id)} initial={props.views ?? 0} />
-      </span>
+      )}
+      {readingSummary && (
+        <span className="inline-flex px-2 items-center" data-reading-stats>
+          <span className={iconClass}>
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              width={iconSize}
+              height={iconSize}
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v5l3 2" />
+            </svg>
+          </span>
+          <span>{readingSummary}</span>
+        </span>
+      )}
       {props.enableComment != "false" && (
         <span className="inline-flex px-2 items-center">
           <span className={iconClass}>

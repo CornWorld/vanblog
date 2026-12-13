@@ -25,6 +25,21 @@
       "label": "显示「回到顶部」按钮",
       "default": true
     },
+    "showViews": {
+      "type": "boolean",
+      "label": "显示浏览量",
+      "default": true
+    },
+    "showReadingProgress": {
+      "type": "boolean",
+      "label": "显示文章阅读进度条",
+      "default": true
+    },
+    "showReadingTime": {
+      "type": "boolean",
+      "label": "显示字数与预计阅读时间",
+      "default": true
+    },
     "friendLinkIntro": {
       "type": "string",
       "label": "友链页导语",

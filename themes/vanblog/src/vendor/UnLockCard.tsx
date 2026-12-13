@@ -10,6 +10,7 @@ import { useState } from "react";
 import toast from "react-hot-toast";
 import { unlockPost } from "./seams/unlock";
 import type { UnlockTocItem } from "./seams/unlock";
+import type { ReadingStats } from "../lib/readingTime";
 
 /** 上游 Loading/index.tsx 原样(children 类型按项目规则收窄)。 */
 function Loading(props: { children: React.ReactNode; loading: boolean }) {
@@ -23,7 +24,11 @@ export default function UnLockCard(props: {
   id: number | string;
   setLock: (l: boolean) => void;
   setContent: (s: string) => void;
-  onUnlock?: (result: { html: string; tocItems?: UnlockTocItem[] }) => void;
+  onUnlock?: (result: {
+    html: string;
+    tocItems?: UnlockTocItem[];
+    readingStats?: ReadingStats;
+  }) => void;
 }) {
   const [value, setValue] = useState("");
   const [loading, setLoading] = useState(false);
@@ -63,7 +68,11 @@ export default function UnLockCard(props: {
       if (article) {
         setLoading(false);
         onSuccess("解锁成功！");
-        props.onUnlock?.({ html: article.html, tocItems: article.tocItems });
+        props.onUnlock?.({
+          html: article.html,
+          tocItems: article.tocItems,
+          readingStats: article.readingStats,
+        });
         props.setContent(article.html);
         props.setLock(false);
       } else {

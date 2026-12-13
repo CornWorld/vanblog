@@ -56,6 +56,7 @@ import { getPostCardLayoutProps } from '../lib/layoutProps';
 import { DEFAULT_ABOUT_TITLE, resolvePageCopy } from '../vendor/pageCopy';
 const lp = getPostCardLayoutProps(site);
 const themeSettings = await Astro.locals.getThemeSettings();
+const showViews = themeSettings.showViews !== false;
 const aboutTitle = resolvePageCopy(themeSettings.aboutTitle, DEFAULT_ABOUT_TITLE);
 
 let html = '';
@@ -91,6 +92,7 @@ if (content.trim()) {
     showDonateInAbout={showDonateInfo}
     commentsServer={lp.commentsServer}
     commentsSite={lp.commentsSite}
+    showViews={showViews}
   />
   <ExternalComments script={lp.commentsExternalScript} />
 

@@ -50,6 +50,7 @@ export default function ({
   gaBeianLogoUrl,
   gaBeianNumber,
   gaBeianUrl,
+  showViews = true,
 }: {
   // 公安备案
   gaBeianNumber: string;
@@ -60,6 +61,7 @@ export default function ({
   ipcHref: string;
   since: string;
   version: string;
+  showViews?: boolean;
 }) {
   // SEAM(本仓 patch): since 无效(迁移数据 site.created 可为空串)时起始年 NaN,
   // 降级为只显示当前年。上游数据侧保证 since 有效,无此防御。
@@ -114,9 +116,11 @@ export default function ({
         <p className="select-none footer-copy-right">
           © {Number.isNaN(startYear) ? "" : `${startYear} - `}{new Date().getFullYear()}
         </p>
-        <p className="select-none footer-viewer">
-          <SiteViewer />
-        </p>
+        {showViews && (
+          <p className="select-none footer-viewer">
+            <SiteViewer />
+          </p>
+        )}
       </footer>
     </>
   );

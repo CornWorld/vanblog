@@ -22,6 +22,7 @@ import { SubTitle, Title } from "./PostCardTitle";
 import MarkdownTocBar from "./MarkdownTocBar";
 import type { NavItem } from "./MarkdownTocBar";
 import TocDrawer from "./TocDrawer";
+import type { ReadingStats } from "../lib/readingTime";
 import { withBase } from "../lib/base";
 
 const getTarget = (newTab: boolean) => (newTab ? "_blank" : "_self");
@@ -88,10 +89,17 @@ export default function (props: {
   commentsSite?: string;
   /** SEAM: 服务端注入当前浏览计数(上游 PostViewer 客户端自取) */
   views?: number;
+  /** 主题设置 showViews: false 时隐藏浏览量 */
+  showViews?: boolean;
+  /** 主题设置 showReadingTime: false 时隐藏字数与预计阅读时间 */
+  showReadingTime?: boolean;
+  /** 服务端计算的文章字数与阅读时间(锁态为 null,解锁后补填) */
+  readingStats?: ReadingStats | null;
 }) {
   const [lock, setLock] = useState(props.type != "overview" && props.private);
   const [unlockedHtml, setUnlockedHtml] = useState<string | null>(null);
   const [unlockedTocItems, setUnlockedTocItems] = useState<Omit<NavItem, "index">[] | null>(null);
+  const [unlockedReadingStats, setUnlockedReadingStats] = useState<ReadingStats | null>(null);
   // SEAM: Astro island 无法序列化函数 prop,客户端水合后 props.setContent 为 undefined;
   // 解锁接口已返回服务端渲染好的 HTML 并下发 path 限定解锁 cookie,直接原位渲染正文
   // (保留「解锁成功！」toast、无整页闪烁;刷新后仍由 cookie 驱动 SSR 渲染全文)。
@@ -134,6 +142,10 @@ export default function (props: {
 
   const effectiveTocItems = unlockedTocItems ?? props.tocItems ?? [];
   const showToc = !lock && props.type == "article" && (Boolean(props.showToc) || effectiveTocItems.length > 0);
+  const effectiveReadingStats =
+    !lock && props.showReadingTime !== false
+      ? (unlockedReadingStats ?? props.readingStats ?? null)
+      : null;
 
   return (
     <div className="post-card-wrapper">
@@ -157,6 +169,8 @@ export default function (props: {
 
         <SubTitle
           views={props.views}
+          showViews={props.showViews}
+          readingStats={effectiveReadingStats}
           openArticleLinksInNewWindow={props.openArticleLinksInNewWindow}
           type={props.type}
           id={props.id}
@@ -178,9 +192,12 @@ export default function (props: {
             <UnLockCard
               setLock={setLock}
               setContent={handleSetContent}
-              onUnlock={({ tocItems }) => {
+              onUnlock={({ tocItems, readingStats }) => {
                 if (tocItems && tocItems.length > 0) {
                   setUnlockedTocItems(tocItems);
+                }
+                if (readingStats && readingStats.words > 0) {
+                  setUnlockedReadingStats(readingStats);
                 }
               }}
               id={props.id}

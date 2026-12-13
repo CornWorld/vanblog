@@ -13,6 +13,7 @@ import { renderMarkdown } from '@vanblog/base/lib/markdown/renderer';
 import { normalizeMathDelimiters } from '@vanblog/base/lib/markdown/normalizeMathDelimiters';
 import { upstreamDom } from '../../lib/upstreamMarkdown';
 import { extractHeadings } from '../../lib/toc';
+import { estimateReadingStats } from '../../lib/readingTime';
 
 const json = (data: unknown, status: number) =>
   new Response(JSON.stringify(data), {
@@ -74,5 +75,6 @@ export const POST: APIRoute = async ({ locals, request, cookies }) => {
   const { code } = await renderMarkdown(normalizeMathDelimiters(content || ''));
   const html = upstreamDom(code);
   const tocItems = extractHeadings(html);
-  return json({ html, tocItems }, 200);
+  const readingStats = estimateReadingStats(content || '');
+  return json({ html, tocItems, readingStats }, 200);
 };

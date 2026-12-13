@@ -21,6 +21,8 @@ export interface Props {
 const { loadError, posts, overviews, encryptedHtml, openInNewWindow } = Astro.props;
 const pb = Astro.locals.pb;
 const site = await Astro.locals.getSite();
+const themeSettings = await Astro.locals.getThemeSettings();
+const showViews = themeSettings.showViews !== false;
 const lp = getPostCardLayoutProps(site);
 const isLoggedIn = isAuthenticated(pb);
 const isPrivate = (p: PostExpand) => !!p.private || !!p.hasPassword;
@@ -61,6 +63,7 @@ const isPrivate = (p: PostExpand) => !!p.private || !!p.hasPassword;
             commentsServer={lp.commentsServer}
             commentsSite={lp.commentsSite}
             views={post.viewCount ?? 0}
+            showViews={showViews}
           />
         );
       })}

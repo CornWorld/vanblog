@@ -15,6 +15,7 @@ export const prerender = false;
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import ErrorNotice from '@vanblog/base/components/ErrorNotice.astro';
 import ExternalComments from '../../components/ExternalComments.astro';
+import ReadingProgress from '../../components/ReadingProgress.astro';
 import PostCard from '../../vendor/PostCard';
 import { TocCard } from '../../vendor/MarkdownTocBar';
 import { isAuthenticated, postMetaString, safe } from '@vanblog/sdk';
@@ -22,6 +23,8 @@ import { renderMarkdown } from '@vanblog/base/lib/markdown/renderer';
 import { normalizeMathDelimiters } from '@vanblog/base/lib/markdown/normalizeMathDelimiters';
 import type { Post } from '@vanblog/sdk';
 import { extractHeadings, hasHeadings } from '../../lib/toc';
+import { estimateReadingStats } from '../../lib/readingTime';
+import type { ReadingStats } from '../../lib/readingTime';
 import { getPostCardLayoutProps } from '../../lib/layoutProps';
 import { articlePath } from '../../lib/base';
 import { upstreamDom } from '../../lib/upstreamMarkdown';
@@ -36,6 +39,7 @@ if (!id) return Astro.redirect('/404');
 // seams/unlock.ts);本页不再接收表单 POST。
 let data: Post | null = null;
 let html: string | null = null;
+let unlockedMarkdown = '';
 // 密码锁语义:匿名读者拿到的行已被平台遮蔽(content/password 空,hasPassword
 // 保留),正文经 vault 校验端点 /api/vanblog/posts/{id}/unlock 获取——密码或
 // 已签发的 HMAC 解锁 cookie 任一通过;都不满足 → 渲染 UnLockCard。
@@ -58,7 +62,8 @@ try {
     data = raw;
     if (raw.hasPassword || raw.password) {
       if (isAuthenticated(pb)) {
-        const content = normalizeMathDelimiters(raw.content || '');
+        unlockedMarkdown = raw.content || '';
+        const content = normalizeMathDelimiters(unlockedMarkdown);
         html = (await renderMarkdown(content)).code;
       } else {
         // basePath = 本次请求的挂载前缀(根空间为空串;prefixed 空间为
@@ -76,14 +81,16 @@ try {
         });
         if (r.ok) {
           const j = await r.json();
-          const content = normalizeMathDelimiters(j.content || '');
+          unlockedMarkdown = j.content || '';
+          const content = normalizeMathDelimiters(unlockedMarkdown);
           html = (await renderMarkdown(content)).code;
         } else {
           locked = true;
         }
       }
     } else {
-      const content = normalizeMathDelimiters(raw.content || '');
+      unlockedMarkdown = raw.content || '';
+      const content = normalizeMathDelimiters(unlockedMarkdown);
       html = (await renderMarkdown(content)).code;
     }
   }
@@ -161,12 +168,19 @@ const authorName = site?.author || '';
 
 const tagNames = tagIds.map((tid) => tagMap[tid]).filter(Boolean);
 const lp = getPostCardLayoutProps(site);
+const themeSettings = await Astro.locals.getThemeSettings();
+const showViews = themeSettings.showViews !== false;
+const showReadingProgress = themeSettings.showReadingProgress !== false;
+const showReadingTime = themeSettings.showReadingTime !== false;
 const postCover = !locked ? postMetaString(data?.meta, 'cover', 'image', 'ogImage') : undefined;
+const readingStats: ReadingStats | null =
+  !locked && showReadingTime && unlockedMarkdown ? estimateReadingStats(unlockedMarkdown) : null;
 ---
 
 <BaseLayout title={data?.title || '文章不存在'} post={data && safeHtml !== null ? data : undefined} path={`/post/${id}`} sideBar={hasToc} keywords={data && safeHtml !== null ? [data.title, categoryName, ...Object.values(tagMap)].filter(Boolean).join(',') : undefined}>
   {data && (safeHtml !== null || locked) ? (
     <Fragment>
+      {showReadingProgress && <ReadingProgress />}
       {/* 卡片本体 = UPSTREAM PostCard(index/title/bottom + AlertCard/TocMobile/
           Reward/CopyRight/UnLockCard/CommentArtalk 子件);锁态由服务端 resolved
           locked 驱动(匿名+密码 → UnLockCard;管理员/已解锁 → 正文)。
@@ -194,6 +208,9 @@ const postCover = !locked ? postMetaString(data?.meta, 'cover', 'image', 'ogImag
         tags={tagNames}
         cover={postCover}
         views={data.viewCount ?? 0}
+        showViews={showViews}
+        showReadingTime={showReadingTime}
+        readingStats={readingStats}
         pre={prePost ?? undefined}
         next={nextPost ?? undefined}
         enableComment={lp.enableComment}
