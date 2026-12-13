@@ -8,8 +8,7 @@ package mcp
 // Endpoints deliberately do not touch vault/, sdk/, docs/, scripts/ (the path
 // whitelist in paths.go enforces that); pb_query is strictly read-only.
 //
-// preview and build tools are intentionally NOT implemented in this phase —
-// they depend on infra that does not exist yet. See docs/developer/theme-implementer-guide.md §11.
+// See docs/developer/theme-implementer-guide.md §11.
 
 import (
 	"context"
@@ -23,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/cornworld/vanblog/internal/agent"
@@ -45,12 +45,18 @@ const (
 
 // Manager serves the MCP tool endpoints.
 type Manager struct {
-	app core.App
+	app         core.App
+	buildMu     sync.Mutex
+	buildRunner func(ctx context.Context, themeDir string, check bool) ([]byte, error)
+	httpClient  *http.Client
 }
 
 // New wires the MCP tool routes onto the PB serve mux.
 func New(app core.App) *Manager {
-	m := &Manager{app: app}
+	m := &Manager{
+		app:        app,
+		httpClient: newPreviewHTTPClient(),
+	}
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		// MCP tooling is a dev-container capability; prod registers nothing.
 		if !agent.Enabled() {
@@ -62,6 +68,8 @@ func New(app core.App) *Manager {
 		se.Router.Any("/api/vanblog/mcp/pb_schema", m.handlePBSchema)
 		se.Router.Any("/api/vanblog/mcp/pb_query", m.handlePBQuery)
 		se.Router.GET("/api/vanblog/mcp/override_check", m.handleOverrideCheck)
+		se.Router.POST("/api/vanblog/mcp/build", m.handleBuild)
+		se.Router.POST("/api/vanblog/mcp/preview", m.handlePreview)
 		return se.Next()
 	})
 	return m
