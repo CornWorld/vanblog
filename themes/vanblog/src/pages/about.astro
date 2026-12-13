@@ -52,7 +52,10 @@ const content = `${raw}${donateTable}`;
 import PostCard from '../vendor/PostCard';
 import { upstreamDom } from '../lib/upstreamMarkdown';
 import { getPostCardLayoutProps } from '../lib/layoutProps';
+import { DEFAULT_ABOUT_TITLE, resolvePageCopy } from '../vendor/pageCopy';
 const lp = getPostCardLayoutProps(site);
+const themeSettings = await Astro.locals.getThemeSettings();
+const aboutTitle = resolvePageCopy(themeSettings.aboutTitle, DEFAULT_ABOUT_TITLE);
 
 let html = '';
 if (content.trim()) {
@@ -65,13 +68,13 @@ if (content.trim()) {
 }
 ---
 
-<BaseLayout title="关于我" path="/about" sideBar>
+<BaseLayout title={aboutTitle} path="/about" sideBar>
   {/* 卡片本体 = vendor PostCard type="about"(标题/副标题/正文/打赏与上游同构) */}
   <PostCard
     client:load
     type="about"
     id="about"
-    title="关于我"
+    title={aboutTitle}
     createdAt={updatedAt ? new Date(updatedAt) : new Date()}
     updatedAt={updatedAt ? new Date(updatedAt) : new Date()}
     catelog="about"
@@ -87,7 +90,6 @@ if (content.trim()) {
     showDonateInAbout={showDonateInfo}
     commentsServer={lp.commentsServer}
     commentsSite={lp.commentsSite}
-    setContent={() => {}}
   />
 
   <Fragment slot="sideBar">

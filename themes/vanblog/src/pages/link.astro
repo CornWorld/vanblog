@@ -17,6 +17,11 @@ import { renderMarkdown } from '@vanblog/base/lib/markdown/renderer';
 import { upstreamDom } from '../lib/upstreamMarkdown';
 import { getAuthorCardProps } from '../lib/viewModel';
 import { withBase } from '../lib/base';
+import {
+  DEFAULT_FRIEND_LINK_INTRO,
+  renderFriendLinkApplyContent,
+  resolvePageCopy,
+} from '../vendor/pageCopy';
 
 const pb = Astro.locals.pb;
 const site = await Astro.locals.getSite();
@@ -26,23 +31,16 @@ const siteDesc = site?.siteDesc;
 const baseUrl = site?.baseUrl || '';
 const logo = site?.authorLogo || (baseUrl ? `${baseUrl}${withBase('/logo.svg')}` : '');
 const authorCard = await getAuthorCardProps(pb, site);
+const themeSettings = await Astro.locals.getThemeSettings();
+const friendLinkIntro = resolvePageCopy(themeSettings.friendLinkIntro, DEFAULT_FRIEND_LINK_INTRO);
 
-// 原版 link.tsx requireContent：申领要求 + 本站信息，一并 Markdown 渲染
-const requireContent = [
-  '**[申领要求]**',
-  '- [x] 请先添加本站为友链后再申请友链，并通过留言或邮件告知',
-  '- [x] 不和剽窃、侵权、无诚信的网站交换，优先和具有原创作品的全站 HTTPS 站点交换',
-  '- [x] 原则上要求您的博客主页被百度或者 Google 等搜索引擎收录',
-  '- [x] 由于访问安全性问题，请**务必**提供 HTTPS 链接的头像地址（或留言时备注暂无以便本站主动保存）',
-  '- [x] 不接受视频站、资源站等非博客类站点交换，原则上只与技术/日志类博客交换友链',
-  '',
-  '**[本站信息]**',
-  `> 名称： ${siteName}<br/>`,
-  siteDesc ? `> 简介： ${siteDesc}<br/>` : '',
-  baseUrl ? `> 网址： [${baseUrl}](${baseUrl})<br/>` : '',
-  logo ? `> 头像： [${logo}](${logo})` : '',
-  '',
-].filter(Boolean).join('\n');
+// 上游 14d38643(#583):支持在主题设置里覆写申请友链说明(支持 {{siteName}}/{{description}}/{{url}}/{{logo}}),留空沿用默认文案
+const requireContent = renderFriendLinkApplyContent(themeSettings.friendLinkApplyContent, {
+  siteName,
+  description: siteDesc || '',
+  url: baseUrl,
+  logo,
+});
 
 let requireHtml = '';
 if (requireContent.trim()) {
@@ -61,7 +59,7 @@ if (requireContent.trim()) {
       <div class="text-2xl md:text-3xl text-gray-700 text-center dark:text-dark">友情链接</div>
     </div>
     <div class="flex flex-col mb-2 mt-6">
-      <p class="mb-6">以下是本站的友情链接，排名不分先后：</p>
+      <p class="mb-6">{friendLinkIntro}</p>
 
       <div class="grid gap-2 sm:gap-4 grid-cols-2 lg:grid-cols-3">
         {links.map((link) => (

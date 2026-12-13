@@ -24,6 +24,24 @@
       "type": "boolean",
       "label": "显示「回到顶部」按钮",
       "default": true
+    },
+    "friendLinkIntro": {
+      "type": "string",
+      "label": "友链页导语",
+      "default": "",
+      "placeholder": "以下是本站的友情链接，排名不分先后：（留空用默认文案）"
+    },
+    "friendLinkApplyContent": {
+      "type": "text",
+      "label": "申请友链说明（Markdown）",
+      "default": "",
+      "placeholder": "支持 {{siteName}} / {{description}} / {{url}} / {{logo}} 占位符（留空用默认文案）"
+    },
+    "aboutTitle": {
+      "type": "string",
+      "label": "关于页标题",
+      "default": "",
+      "placeholder": "关于我（留空用默认文案）"
     }
   }
 }
