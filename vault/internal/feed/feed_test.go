@@ -183,3 +183,111 @@ func TestFeedLimitFromSiteConfig(t *testing.T) {
 		t.Fatalf("atom entries with feedLimit=2 = %d, want 2", got)
 	}
 }
+
+func TestGenerateJSONFeedAndLLMs(t *testing.T) {
+	app := setupApp(t)
+	createPost(t, app, "Alpha")
+	createPost(t, app, "Beta")
+
+	s := New(app)
+
+	// /feed.json
+	rec := httptest.NewRecorder()
+	if err := s.serveJSONFeed(&core.RequestEvent{
+		App:      app,
+		Request:  httptest.NewRequest("GET", "/feed.json", nil),
+		Response: rec,
+	}); err != nil {
+		t.Fatalf("serveJSONFeed: %v", err)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "application/feed+json") {
+		t.Errorf("JSON Feed Content-Type = %q, want application/feed+json", ct)
+	}
+	var doc jsonFeedDoc
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatalf("unmarshal json feed: %v", err)
+	}
+	if doc.Version != "https://jsonfeed.org/version/1.1" {
+		t.Errorf("version = %q", doc.Version)
+	}
+	if len(doc.Items) != 2 {
+		t.Errorf("items = %d, want 2", len(doc.Items))
+	}
+
+	// /llms.txt
+	rec = httptest.NewRecorder()
+	if err := s.serveLLMsTxt(&core.RequestEvent{
+		App:      app,
+		Request:  httptest.NewRequest("GET", "/llms.txt", nil),
+		Response: rec,
+	}); err != nil {
+		t.Fatalf("serveLLMsTxt: %v", err)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "text/plain") {
+		t.Errorf("llms.txt Content-Type = %q, want text/plain", ct)
+	}
+	llmsBody := rec.Body.String()
+	for _, want := range []string{"/feed.xml", "/feed.json", "/llms-full.txt", "[Alpha]", "[Beta]"} {
+		if !strings.Contains(llmsBody, want) {
+			t.Errorf("llms.txt missing %q", want)
+		}
+	}
+
+	// /llms-full.txt
+	rec = httptest.NewRecorder()
+	if err := s.serveLLMsFullTxt(&core.RequestEvent{
+		App:      app,
+		Request:  httptest.NewRequest("GET", "/llms-full.txt", nil),
+		Response: rec,
+	}); err != nil {
+		t.Fatalf("serveLLMsFullTxt: %v", err)
+	}
+	fullBody := rec.Body.String()
+	for _, want := range []string{"## Alpha", "## Beta", "body"} {
+		if !strings.Contains(fullBody, want) {
+			t.Errorf("llms-full.txt missing %q", want)
+		}
+	}
+
+	// /post/{slug}.md happy path
+	req := httptest.NewRequest("GET", "/post/alpha.md", nil)
+	req.SetPathValue("slug", "alpha.md")
+	rec = httptest.NewRecorder()
+	if err := s.servePostMarkdown(&core.RequestEvent{
+		App:      app,
+		Request:  req,
+		Response: rec,
+	}); err != nil {
+		t.Fatalf("servePostMarkdown: %v", err)
+	}
+	if rec.Code != 200 {
+		t.Fatalf("servePostMarkdown status = %d, want 200", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "text/markdown") {
+		t.Errorf("Content-Type = %q, want text/markdown", ct)
+	}
+	if robots := rec.Header().Get("X-Robots-Tag"); robots != "noindex" {
+		t.Errorf("X-Robots-Tag = %q, want noindex", robots)
+	}
+	if link := rec.Header().Get("Link"); !strings.Contains(link, `rel="canonical"`) {
+		t.Errorf("Link = %q, want canonical rel", link)
+	}
+	if body := rec.Body.String(); !strings.Contains(body, `title: "Alpha"`) || !strings.Contains(body, "body") {
+		t.Errorf("unexpected markdown body: %q", body)
+	}
+
+	// non-.md suffix must return 404
+	req = httptest.NewRequest("GET", "/post/alpha", nil)
+	req.SetPathValue("slug", "alpha")
+	rec = httptest.NewRecorder()
+	if err := s.servePostMarkdown(&core.RequestEvent{
+		App:      app,
+		Request:  req,
+		Response: rec,
+	}); err != nil {
+		t.Fatalf("servePostMarkdown non-.md: %v", err)
+	}
+	if rec.Code != 404 {
+		t.Errorf("non-.md status = %d, want 404", rec.Code)
+	}
+}

@@ -56,19 +56,36 @@ func TestFeedsExcludeLockedAndPrivatePosts(t *testing.T) {
 	createPrivatePost(t, app)
 	createPost(t, app, "Open")
 
-	for name, xml := range map[string][]byte{
-		"rss":     mustGenerate(t, func() ([]byte, error) { return GenerateRSS(app, 20) }),
-		"atom":    mustGenerate(t, func() ([]byte, error) { return GenerateAtom(app, 20) }),
-		"sitemap": mustGenerate(t, func() ([]byte, error) { return GenerateSitemap(app) }),
+	for name, body := range map[string][]byte{
+		"rss":           mustGenerate(t, func() ([]byte, error) { return GenerateRSS(app, 20) }),
+		"atom":          mustGenerate(t, func() ([]byte, error) { return GenerateAtom(app, 20) }),
+		"jsonfeed":      mustGenerate(t, func() ([]byte, error) { return GenerateJSONFeed(app, 20) }),
+		"sitemap":       mustGenerate(t, func() ([]byte, error) { return GenerateSitemap(app) }),
+		"llms.txt":      mustGenerate(t, func() ([]byte, error) { return GenerateLLMsTxt(app) }),
+		"llms-full.txt": mustGenerate(t, func() ([]byte, error) { return GenerateLLMsFullTxt(app) }),
 	} {
-		for _, token := range []string{"LockedTitle", "PrivateTitle", "/locked", "/priv"} {
-			if strings.Contains(string(xml), token) {
+		for _, token := range []string{"LockedTitle", "PrivateTitle", "LOCKED-SECRET-BODY", "PRIVATE-SECRET-BODY", "/locked", "/priv"} {
+			if strings.Contains(string(body), token) {
 				t.Errorf("%s leaks hidden post token %q", name, token)
 			}
 		}
-		if !strings.Contains(string(xml), "/open") {
+		if !strings.Contains(string(body), "/open") {
 			t.Errorf("%s missing public post", name)
 		}
+	}
+
+	// Single-post raw markdown endpoint must also exclude locked & private posts.
+	for _, hidden := range []string{"locked.md", "priv.md"} {
+		md, _, err := GeneratePostMarkdown(app, hidden)
+		if err != nil {
+			t.Fatalf("GeneratePostMarkdown(%q): %v", hidden, err)
+		}
+		if md != nil {
+			t.Errorf("GeneratePostMarkdown(%q) leaked hidden post: %s", hidden, string(md))
+		}
+	}
+	if md, _, err := GeneratePostMarkdown(app, "open.md"); err != nil || md == nil {
+		t.Errorf("GeneratePostMarkdown(open.md) failed: md=%v err=%v", md != nil, err)
 	}
 }
 
@@ -119,12 +136,15 @@ func TestFeedsFollowListRule(t *testing.T) {
 		t.Fatalf("save tightened rule: %v", err)
 	}
 
-	for name, xml := range map[string][]byte{
-		"rss":     mustGenerate(t, func() ([]byte, error) { return GenerateRSS(app, 20) }),
-		"atom":    mustGenerate(t, func() ([]byte, error) { return GenerateAtom(app, 20) }),
-		"sitemap": mustGenerate(t, func() ([]byte, error) { return GenerateSitemap(app) }),
+	for name, body := range map[string][]byte{
+		"rss":           mustGenerate(t, func() ([]byte, error) { return GenerateRSS(app, 20) }),
+		"atom":          mustGenerate(t, func() ([]byte, error) { return GenerateAtom(app, 20) }),
+		"jsonfeed":      mustGenerate(t, func() ([]byte, error) { return GenerateJSONFeed(app, 20) }),
+		"sitemap":       mustGenerate(t, func() ([]byte, error) { return GenerateSitemap(app) }),
+		"llms.txt":      mustGenerate(t, func() ([]byte, error) { return GenerateLLMsTxt(app) }),
+		"llms-full.txt": mustGenerate(t, func() ([]byte, error) { return GenerateLLMsFullTxt(app) }),
 	} {
-		if strings.Contains(string(xml), "/open") {
+		if strings.Contains(string(body), "/open") {
 			t.Errorf("%s did not follow the tightened ListRule", name)
 		}
 	}
