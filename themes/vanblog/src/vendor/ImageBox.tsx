@@ -18,17 +18,18 @@ export default function (props: {
   style?: any;
 }) {
   const [error, setError] = useState(false);
+  const hasSrc = Boolean(props.src && props.src.trim());
   const imgRef = useRef<HTMLImageElement>(null);
   const hasInitRef = useRef(false);
   useEffect(() => {
-    if (!error) {
+    if (!error && hasSrc) {
       if (imgRef.current && !hasInitRef.current) {
         hasInitRef.current = true
         m(imgRef.current)
       }
     }
-  }, [error])
-  if (!error) {
+  }, [error, hasSrc])
+  if (!error && hasSrc) {
     return (
       <>
         {/* <PhotoView src={props.src}> */}

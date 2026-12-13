@@ -40,6 +40,8 @@ dayjs.extend(utc);
 export function Title(props: {
   type: "article" | "about" | "overview";
   id: number | string;
+  /** SEAM: PocketBase record ID(编辑页路由 /admin/edit/<editId>;id 可能是 slug) */
+  editId?: string;
   title: string;
   openArticleLinksInNewWindow: boolean;
   showEditButton: boolean;
@@ -77,8 +79,8 @@ export function Title(props: {
           className="flex items-center"
           href={
             props.type === "about"
-              ? "/admin/editor?type=about"
-              : `/admin/editor?type=article&id=${props.id}`
+              ? "/admin/site"
+              : `/admin/edit/${encodeURIComponent(String(props.editId ?? props.id))}`
           }
           target="_blank"
         >

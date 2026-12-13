@@ -8,7 +8,7 @@
  * 2026-12-09:评论配置(commentsServer / commentsSite)透传给 SubTitle 与 CommentArtalk——文章页此前漏传
  * commentsServer(018ee6c2 改解锁流时删掉了),评论组件一直拿到空地址、不渲染,计数恒为 0。
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import AlertCard from "./AlertCard";
 import ArticleCover from "./ArticleCover";
@@ -40,6 +40,8 @@ function TocMobile(props: { items: Omit<NavItem, "index">[] }) {
 
 export default function (props: {
   id: number | string;
+  /** SEAM: PocketBase record ID(用于编辑链接 /admin/edit/<editId>;id 可能是 slug) */
+  editId?: string;
   title: string;
   updatedAt: Date;
   createdAt: Date;
@@ -87,15 +89,21 @@ export default function (props: {
   views?: number;
 }) {
   const [lock, setLock] = useState(props.type != "overview" && props.private);
+  const [unlockedHtml, setUnlockedHtml] = useState<string | null>(null);
+  const [unlockedTocItems, setUnlockedTocItems] = useState<Omit<NavItem, "index">[] | null>(null);
   // SEAM: Astro island 无法序列化函数 prop,客户端水合后 props.setContent 为 undefined;
-  // 兜底为 reload,让浏览器凭 Go 刚签发的 path 限定解锁 cookie 重走 SSR 渲染全文。
+  // 解锁接口已返回服务端渲染好的 HTML 并下发 path 限定解锁 cookie,直接原位渲染正文
+  // (保留「解锁成功！」toast、无整页闪烁;刷新后仍由 cookie 驱动 SSR 渲染全文)。
   const handleSetContent =
     props.setContent ??
-    (() => {
-      if (typeof window !== "undefined") {
-        window.location.reload();
-      }
+    ((html: string) => {
+      setUnlockedHtml(html);
     });
+  useEffect(() => {
+    if (unlockedHtml !== null && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("vanblog:post-unlocked"));
+    }
+  }, [unlockedHtml]);
   const showDonate = useMemo(() => {
     if (lock) {
       return false;
@@ -123,7 +131,8 @@ export default function (props: {
       ? (props.private ? props.encryptedHtml ?? props.contentHtml ?? "" : props.excerptHtml ?? props.contentHtml ?? "")
       : (props.contentHtml ?? "");
 
-  const showToc = !lock && props.type == "article" && props.showToc;
+  const effectiveTocItems = unlockedTocItems ?? props.tocItems ?? [];
+  const showToc = !lock && props.type == "article" && (Boolean(props.showToc) || effectiveTocItems.length > 0);
 
   return (
     <div className="post-card-wrapper">
@@ -139,6 +148,7 @@ export default function (props: {
         <Title
           type={props.type}
           id={props.id}
+          editId={props.editId}
           title={props.title}
           openArticleLinksInNewWindow={props.openArticleLinksInNewWindow}
           showEditButton={props.showEditButton}
@@ -167,18 +177,27 @@ export default function (props: {
             <UnLockCard
               setLock={setLock}
               setContent={handleSetContent}
+              onUnlock={({ tocItems }) => {
+                if (tocItems && tocItems.length > 0) {
+                  setUnlockedTocItems(tocItems);
+                }
+              }}
               id={props.id}
             />
           ) : (
             <>
-              {showToc && props.tocItems && <TocMobile items={props.tocItems} />}
+              {showToc && effectiveTocItems.length > 0 && <TocMobile items={effectiveTocItems} />}
               <div className="markdown-body">
                 <div className="markdown-body">
                   {/* 正文优先走 Astro 命名 slot(文章页注入):全文 HTML 不进
                       astro-island props 序列化(整篇会出现两份,页面体积翻倍);
-                      overview/加密卡等小 HTML 仍走 contentHtml prop。 */}
-                  {props.children ?? (
-                    <div dangerouslySetInnerHTML={{ __html: calContent }} />
+                      原位解锁后由 unlockedHtml 接管;overview/加密卡走 contentHtml prop。 */}
+                  {unlockedHtml !== null ? (
+                    <div dangerouslySetInnerHTML={{ __html: unlockedHtml }} />
+                  ) : (
+                    props.children ?? (
+                      <div dangerouslySetInnerHTML={{ __html: calContent }} />
+                    )
                   )}
                 </div>
               </div>

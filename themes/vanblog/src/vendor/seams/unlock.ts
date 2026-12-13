@@ -8,12 +8,37 @@
  * cookie 的 Path 限定到真实页面 URL 上——两个 URL 空间都正确。
  * 上游 fix → 不涉及本文件。
  */
-export type UnlockResult = { ok: true; html: string } | { ok: false; message: string };
+import type { NavItem } from "../MarkdownTocBar";
+
+export type UnlockTocItem = Omit<NavItem, "index">;
+
+export type UnlockResult =
+  | { ok: true; html: string; tocItems?: UnlockTocItem[] }
+  | { ok: false; message: string };
 
 /** 服务端自有端点的响应形状(见 src/pages/api/unlock.ts),字段存在性运行时仍校验。 */
 interface UnlockResponse {
   html?: unknown;
+  tocItems?: unknown;
   message?: unknown;
+}
+
+function parseTocItems(raw: unknown): UnlockTocItem[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const items: UnlockTocItem[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    if (typeof rec.id === "string" && typeof rec.level === "number" && typeof rec.text === "string") {
+      items.push({
+        id: rec.id,
+        level: rec.level,
+        text: rec.text,
+        ...(typeof rec.html === "string" ? { html: rec.html } : {}),
+      });
+    }
+  }
+  return items;
 }
 
 export async function unlockPost(
@@ -31,7 +56,11 @@ export async function unlockPost(
     });
     const data = (await res.json().catch(() => null)) as UnlockResponse | null;
     if (res.ok) {
-      return { ok: true, html: typeof data?.html === "string" ? data.html : "" };
+      return {
+        ok: true,
+        html: typeof data?.html === "string" ? data.html : "",
+        tocItems: parseTocItems(data?.tocItems),
+      };
     }
     return {
       ok: false,

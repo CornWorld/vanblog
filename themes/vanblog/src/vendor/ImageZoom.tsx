@@ -9,11 +9,19 @@ import mediumZoom from "medium-zoom";
 
 export default function ImageZoom(props: { selector?: string }) {
   useEffect(() => {
-    const zoom = mediumZoom(props.selector ?? ".markdown-body img", {
+    const sel = props.selector ?? ".markdown-body img";
+    const zoom = mediumZoom(sel, {
       margin: 24,
       background: "rgba(0,0,0,0.8)",
     });
+    const onUnlocked = () => {
+      requestAnimationFrame(() => {
+        zoom.attach(sel);
+      });
+    };
+    window.addEventListener("vanblog:post-unlocked", onUnlocked);
     return () => {
+      window.removeEventListener("vanblog:post-unlocked", onUnlocked);
       zoom.detach();
     };
   }, [props.selector]);

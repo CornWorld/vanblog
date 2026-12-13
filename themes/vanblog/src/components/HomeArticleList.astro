@@ -5,6 +5,7 @@ import PostCard from '../vendor/PostCard';
 import { articlePath } from '../lib/base';
 import ErrorState from './ErrorState.astro';
 import { getPostCardLayoutProps } from '../lib/layoutProps';
+import { isAuthenticated } from '@vanblog/sdk';
 import type { PostExpand } from '@vanblog/sdk';
 
 export interface Props {
@@ -18,8 +19,10 @@ export interface Props {
 }
 
 const { loadError, posts, overviews, encryptedHtml, openInNewWindow } = Astro.props;
+const pb = Astro.locals.pb;
 const site = await Astro.locals.getSite();
 const lp = getPostCardLayoutProps(site);
+const isLoggedIn = isAuthenticated(pb);
 const isPrivate = (p: PostExpand) => !!p.private || !!p.hasPassword;
 ---
 
@@ -37,6 +40,7 @@ const isPrivate = (p: PostExpand) => !!p.private || !!p.hasPassword;
           <PostCard
             client:load
             id={articlePath(post.pathname, post.id)}
+            editId={post.id}
             title={post.title}
             createdAt={new Date(post.created || Date.now())}
             updatedAt={new Date(post.updated || Date.now())}
@@ -50,14 +54,13 @@ const isPrivate = (p: PostExpand) => !!p.private || !!p.hasPassword;
             showToc={false}
             enableComment={lp.enableComment}
             showExpirationReminder={lp.showExpirationReminder === 'true'}
-            showEditButton={lp.showEditButton === 'true'}
+            showEditButton={isLoggedIn && lp.showEditButton === 'true'}
             openArticleLinksInNewWindow={openInNewWindow}
             copyrightAggreement={lp.copyrightAggreement}
             customCopyRight={null}
             commentsServer={lp.commentsServer}
             commentsSite={lp.commentsSite}
             views={post.viewCount ?? 0}
-            setContent={() => {}}
           />
         );
       })}

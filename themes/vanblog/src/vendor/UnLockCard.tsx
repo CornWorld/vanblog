@@ -9,6 +9,7 @@
 import { useState } from "react";
 import toast from "react-hot-toast";
 import { unlockPost } from "./seams/unlock";
+import type { UnlockTocItem } from "./seams/unlock";
 
 /** 上游 Loading/index.tsx 原样(children 类型按项目规则收窄)。 */
 function Loading(props: { children: React.ReactNode; loading: boolean }) {
@@ -22,6 +23,7 @@ export default function UnLockCard(props: {
   id: number | string;
   setLock: (l: boolean) => void;
   setContent: (s: string) => void;
+  onUnlock?: (result: { html: string; tocItems?: UnlockTocItem[] }) => void;
 }) {
   const [value, setValue] = useState("");
   const [loading, setLoading] = useState(false);
@@ -50,6 +52,7 @@ export default function UnLockCard(props: {
     }
   };
   const handleClick = async () => {
+    if (loading) return;
     if (value == "") {
       onError("输入不能为空！");
       return;
@@ -60,6 +63,7 @@ export default function UnLockCard(props: {
       if (article) {
         setLoading(false);
         onSuccess("解锁成功！");
+        props.onUnlock?.({ html: article.html, tocItems: article.tocItems });
         props.setContent(article.html);
         props.setLock(false);
       } else {
@@ -77,11 +81,20 @@ export default function UnLockCard(props: {
           <p className="mb-2 text-gray-600 dark:text-dark ">
             文章已加密，请输入密码后查看：
           </p>
-          <div className="flex items-center">
+          <form
+            className="flex items-center"
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              void handleClick();
+            }}
+          >
             <div className=" bg-gray-100 rounded-md dark:bg-dark-2 overflow-hidden grow">
               <input
                 type="password"
                 value={value}
+                aria-label="文章访问密码"
+                autoComplete="current-password"
+                disabled={loading}
                 onChange={(ev) => {
                   setValue(ev.currentTarget.value);
                 }}
@@ -97,12 +110,13 @@ export default function UnLockCard(props: {
               ></input>
             </div>
             <button
-              onClick={handleClick}
+              type="submit"
+              disabled={loading}
               className="grow-0 text-gray-500 dark:text-dark ml-2 rounded-md dark:bg-dark-2 bg-gray-200 transition-all hover:text-lg w-20 h-8"
             >
               确认
             </button>
-          </div>
+          </form>
         </div>
       </Loading>
     </>

@@ -11,6 +11,8 @@ export const prerender = false;
 import type { APIRoute } from 'astro';
 import { renderMarkdown } from '@vanblog/base/lib/markdown/renderer';
 import { normalizeMathDelimiters } from '@vanblog/base/lib/markdown/normalizeMathDelimiters';
+import { upstreamDom } from '../../lib/upstreamMarkdown';
+import { extractHeadings } from '../../lib/toc';
 
 const json = (data: unknown, status: number) =>
   new Response(JSON.stringify(data), {
@@ -70,5 +72,7 @@ export const POST: APIRoute = async ({ locals, request, cookies }) => {
   }
 
   const { code } = await renderMarkdown(normalizeMathDelimiters(content || ''));
-  return json({ html: code }, 200);
+  const html = upstreamDom(code);
+  const tocItems = extractHeadings(html);
+  return json({ html, tocItems }, 200);
 };

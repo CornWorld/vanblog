@@ -170,9 +170,8 @@ const postCover = !locked ? postMetaString(data?.meta, 'cover', 'image', 'ogImag
       {/* 卡片本体 = UPSTREAM PostCard(index/title/bottom + AlertCard/TocMobile/
           Reward/CopyRight/UnLockCard/CommentArtalk 子件);锁态由服务端 resolved
           locked 驱动(匿名+密码 → UnLockCard;管理员/已解锁 → 正文)。
-          解锁成功 → Go 已签发 path 限定解锁 cookie(Astro 端点中继),reload 让
-          SSR 凭 cookie 渲染全文;PostCard 无本地正文的 content state,
-          setContent 在本仓是 cookie 重载语义。 */}
+          解锁成功 → /api/unlock 返回渲染 HTML + tocItems 并中继 path 限定解锁
+          cookie,PostCard 原位即时展示正文;刷新后由 cookie 驱动 SSR 渲染全文。 */}
       <PostCard
         client:load
         showEditButton={isAuthenticated(pb) && site?.displayOptions?.showEditButton !== false}
@@ -182,6 +181,7 @@ const postCover = !locked ? postMetaString(data?.meta, 'cover', 'image', 'ogImag
         customCopyRight={data.copyright || null}
         top={data.top || 0}
         id={articlePath(data.pathname, id)}
+        editId={data.id}
         title={data.title}
         updatedAt={new Date(data.updated || Date.now())}
         createdAt={new Date(data.created || Date.now())}
@@ -193,6 +193,7 @@ const postCover = !locked ? postMetaString(data?.meta, 'cover', 'image', 'ogImag
         author={authorName}
         tags={tagNames}
         cover={postCover}
+        views={data.viewCount ?? 0}
         pre={prePost ?? undefined}
         next={nextPost ?? undefined}
         enableComment={lp.enableComment}
@@ -216,12 +217,17 @@ const postCover = !locked ? postMetaString(data?.meta, 'cover', 'image', 'ogImag
   )}
 </BaseLayout>
 
-<script is:inline define:vars={{ postId: id, path: `/post/${id}` }}>
+<script is:inline define:vars={{ postId: data?.id || '', path: `/post/${id}`, shouldCount: Boolean(data && safeHtml !== null) }}>
   // 文章浏览计数：平台 Go 层 /api/vanblog/visits/record（原子 viewCount+1）。
-  // 仅当文章真正渲染（<article> 存在）时触发，避免 404/密码错误页误计数。
-  // postId/path 由 define:vars 注入（Astro 不插值 is:inline 脚本文本）。
-  if (document.querySelector('article')) {
-    ;(async () => {
+  // 仅当文章真正渲染（非 404/未解锁）或完成原位解锁时触发，并尊重 noViewer 开关。
+  if (postId) {
+    let counted = false;
+    const recordVisit = async () => {
+      if (counted) return;
+      try {
+        if (localStorage?.getItem('noViewer') === 'true') return;
+      } catch { /* ignore storage errors */ }
+      counted = true;
       try {
         await fetch('/api/vanblog/visits/record', {
           method: 'POST',
@@ -229,19 +235,104 @@ const postCover = !locked ? postMetaString(data?.meta, 'cover', 'image', 'ogImag
           body: JSON.stringify({ path, postId }),
         });
       } catch { /* silent */ }
-    })();
+    };
+    if (shouldCount) {
+      void recordVisit();
+    } else {
+      window.addEventListener('vanblog:post-unlocked', () => { void recordVisit(); }, { once: true });
+    }
   }
 </script>
 
 <script>
-  // ── Mermaid: render + export toolbar ──
-  const mermaidCodes = document.querySelectorAll('code.language-mermaid');
-  if (mermaidCodes.length > 0) {
+  // ── Mermaid: render + export toolbar (re-runs on in-place article unlock) ──
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const XLINK_NS = 'http://www.w3.org/1999/xlink';
+  const LIGHT_BG = '#ffffff', DARK_BG = '#0f172a';
+  const pngIcon = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="10" rx="2"/><circle cx="5.5" cy="6.2" r="1"/><path d="M4.5 11l2.2-2.3 1.8 1.8 1.6-1.6 1.4 2.1"/></svg>';
+  const svgIcon = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="4" cy="4" r="1.5"/><circle cx="12" cy="4" r="1.5"/><circle cx="8" cy="12" r="1.5"/><path d="M5.5 4h5"/><path d="M4.9 5.3l2.2 4.2"/><path d="M11.1 5.3l-2.2 4.2"/></svg>';
+
+  const isDark = () => document.documentElement.classList.contains('dark');
+  function isTransparent(color: string | null | undefined): boolean {
+    return !color || color === 'transparent' || color.startsWith('rgba(0, 0, 0, 0)');
+  }
+  function resolveBg(el: HTMLElement): string {
+    let cur = el.parentElement;
+    while (cur) {
+      const bg = getComputedStyle(cur).backgroundColor;
+      if (!isTransparent(bg)) return bg;
+      cur = cur.parentElement;
+    }
+    return isDark() ? DARK_BG : LIGHT_BG;
+  }
+  function getSvgDim(svg: SVGSVGElement): { w: number; h: number } {
+    const vb = svg.viewBox?.baseVal;
+    if (vb && vb.width > 0 && vb.height > 0) return { w: vb.width, h: vb.height };
+    const r = svg.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) return { w: r.width, h: r.height };
+    return { w: 1200, h: 800 };
+  }
+  function serializeSvg(svg: SVGSVGElement, bg: string): { w: number; h: number; markup: string } {
+    const clone = svg.cloneNode(true) as SVGSVGElement;
+    const { w, h } = getSvgDim(clone);
+    clone.setAttribute('xmlns', SVG_NS);
+    clone.setAttribute('xmlns:xlink', XLINK_NS);
+    clone.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    clone.setAttribute('width', String(w));
+    clone.setAttribute('height', String(h));
+    const style = [clone.getAttribute('style'), `background:${bg}`, 'max-width:none'].filter(Boolean).join(';');
+    clone.setAttribute('style', style);
+    return { w, h, markup: `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(clone)}` };
+  }
+  function downloadFile(name: string, href: string): void {
+    const a = document.createElement('a');
+    a.download = name; a.href = href;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function downloadSvg(container: HTMLElement): void {
+    const svg = container.querySelector('svg');
+    if (!svg) return;
+    const { markup } = serializeSvg(svg, resolveBg(container));
+    const url = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml;charset=utf-8' }));
+    downloadFile(`diagram-${Date.now()}.svg`, url);
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+  async function downloadPng(container: HTMLElement): Promise<void> {
+    const svg = container.querySelector('svg');
+    if (!svg) return;
+    const bg = resolveBg(container);
+    const { w, h, markup } = serializeSvg(svg, bg);
+    const dataUrl = await new Promise<string>((ok, no) => {
+      const r = new FileReader();
+      r.onload = () => ok(String(r.result));
+      r.onerror = () => no(new Error('read failed'));
+      r.readAsDataURL(new Blob([markup], { type: 'image/svg+xml;charset=utf-8' }));
+    });
+    const scale = 2;
+    const c = document.createElement('canvas');
+    c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    const img = await new Promise<HTMLImageElement>((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = dataUrl; });
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    downloadFile(`diagram-${Date.now()}.png`, c.toDataURL('image/png'));
+  }
+  function toolBtn(label: string, icon: string, onClick: () => Promise<void>): HTMLButtonElement {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.title = label; b.setAttribute('aria-label', label);
+    b.innerHTML = icon;
+    b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); onClick().catch(console.error); });
+    return b;
+  }
+
+  async function renderMermaidDiagrams(): Promise<void> {
+    const mermaidCodes = document.querySelectorAll('code.language-mermaid');
+    if (mermaidCodes.length === 0) return;
     // mermaid 12 的浏览器下限比站点其余脚本高(Safari 17.4),按需动态加载:
     // 没有图表的文章页不下载它,旧浏览器也只影响图表本身。
     const { default: mermaid } = await import('mermaid');
-
-    const isDark = () => document.documentElement.classList.contains('dark');
     // v12 的默认外观换成了 neo + ELK 布局,这里钉回 11 的经典外观和 dagre 布局。
     mermaid.initialize({
       startOnLoad: false,
@@ -249,7 +340,6 @@ const postCover = !locked ? postMetaString(data?.meta, 'cover', 'image', 'ogImag
       look: 'classic',
       layout: 'dagre',
     });
-
     mermaidCodes.forEach((code) => {
       const wrapper = document.createElement('pre');
       wrapper.className = 'mermaid';
@@ -258,86 +348,6 @@ const postCover = !locked ? postMetaString(data?.meta, 'cover', 'image', 'ogImag
     });
     await mermaid.run();
 
-    // Attach export toolbar to each rendered mermaid SVG
-    const SVG_NS = 'http://www.w3.org/2000/svg';
-    const XLINK_NS = 'http://www.w3.org/1999/xlink';
-    const LIGHT_BG = '#ffffff', DARK_BG = '#0f172a';
-
-    function isTransparent(color: string | null | undefined): boolean {
-      return !color || color === 'transparent' || color.startsWith('rgba(0, 0, 0, 0)');
-    }
-    function resolveBg(el: HTMLElement): string {
-      let cur = el.parentElement;
-      while (cur) {
-        const bg = getComputedStyle(cur).backgroundColor;
-        if (!isTransparent(bg)) return bg;
-        cur = cur.parentElement;
-      }
-      return isDark() ? DARK_BG : LIGHT_BG;
-    }
-    function getSvgDim(svg: SVGSVGElement): { w: number; h: number } {
-      const vb = svg.viewBox?.baseVal;
-      if (vb && vb.width > 0 && vb.height > 0) return { w: vb.width, h: vb.height };
-      const r = svg.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) return { w: r.width, h: r.height };
-      return { w: 1200, h: 800 };
-    }
-    function serializeSvg(svg: SVGSVGElement, bg: string): { w: number; h: number; markup: string } {
-      const clone = svg.cloneNode(true) as SVGSVGElement;
-      const { w, h } = getSvgDim(clone);
-      clone.setAttribute('xmlns', SVG_NS);
-      clone.setAttribute('xmlns:xlink', XLINK_NS);
-      clone.setAttribute('viewBox', `0 0 ${w} ${h}`);
-      clone.setAttribute('width', String(w));
-      clone.setAttribute('height', String(h));
-      const style = [clone.getAttribute('style'), `background:${bg}`, 'max-width:none'].filter(Boolean).join(';');
-      clone.setAttribute('style', style);
-      return { w, h, markup: `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(clone)}` };
-    }
-    function downloadFile(name: string, href: string): void {
-      const a = document.createElement('a');
-      a.download = name; a.href = href;
-      document.body.appendChild(a); a.click(); a.remove();
-    }
-    function downloadSvg(container: HTMLElement): void {
-      const svg = container.querySelector('svg');
-      if (!svg) return;
-      const { markup } = serializeSvg(svg, resolveBg(container));
-      const url = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml;charset=utf-8' }));
-      downloadFile(`diagram-${Date.now()}.svg`, url);
-      setTimeout(() => URL.revokeObjectURL(url), 0);
-    }
-    async function downloadPng(container: HTMLElement): Promise<void> {
-      const svg = container.querySelector('svg');
-      if (!svg) return;
-      const bg = resolveBg(container);
-      const { w, h, markup } = serializeSvg(svg, bg);
-      const dataUrl = await new Promise<string>((ok, no) => {
-        const r = new FileReader();
-        r.onload = () => ok(String(r.result));
-        r.onerror = () => no(new Error('read failed'));
-        r.readAsDataURL(new Blob([markup], { type: 'image/svg+xml;charset=utf-8' }));
-      });
-      const scale = 2;
-      const c = document.createElement('canvas');
-      c.width = Math.round(w * scale); c.height = Math.round(h * scale);
-      const ctx = c.getContext('2d');
-      if (!ctx) return;
-      const img = await new Promise<HTMLImageElement>((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = dataUrl; });
-      ctx.fillStyle = bg; ctx.fillRect(0, 0, c.width, c.height);
-      ctx.drawImage(img, 0, 0, c.width, c.height);
-      downloadFile(`diagram-${Date.now()}.png`, c.toDataURL('image/png'));
-    }
-    function toolBtn(label: string, icon: string, onClick: () => Promise<void>): HTMLButtonElement {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.title = label; b.setAttribute('aria-label', label);
-      b.innerHTML = icon;
-      b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); onClick().catch(console.error); });
-      return b;
-    }
-    const pngIcon = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="10" rx="2"/><circle cx="5.5" cy="6.2" r="1"/><path d="M4.5 11l2.2-2.3 1.8 1.8 1.6-1.6 1.4 2.1"/></svg>';
-    const svgIcon = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="4" cy="4" r="1.5"/><circle cx="12" cy="4" r="1.5"/><circle cx="8" cy="12" r="1.5"/><path d="M5.5 4h5"/><path d="M4.9 5.3l2.2 4.2"/><path d="M11.1 5.3l-2.2 4.2"/></svg>';
     document.querySelectorAll<HTMLElement>('.mermaid').forEach((el) => {
       if (!el.querySelector('svg') || el.querySelector('.vb-mermaid-toolbar')) return;
       const tb = document.createElement('div');
@@ -354,6 +364,10 @@ const postCover = !locked ? postMetaString(data?.meta, 'cover', 'image', 'ogImag
     });
   }
 
+  void renderMermaidDiagrams();
+  window.addEventListener('vanblog:post-unlocked', () => {
+    requestAnimationFrame(() => { void renderMermaidDiagrams(); });
+  });
 </script>
 
 <!-- Styles moved to global.css (Phase 4) -->
