@@ -21,6 +21,7 @@ import { PostBottom } from "./PostCardBottom";
 import { SubTitle, Title } from "./PostCardTitle";
 import MarkdownTocBar from "./MarkdownTocBar";
 import type { NavItem } from "./MarkdownTocBar";
+import TocDrawer from "./TocDrawer";
 import { withBase } from "../lib/base";
 
 const getTarget = (newTab: boolean) => (newTab ? "_blank" : "_self");
@@ -187,6 +188,7 @@ export default function (props: {
           ) : (
             <>
               {showToc && effectiveTocItems.length > 0 && <TocMobile items={effectiveTocItems} />}
+              {showToc && effectiveTocItems.length > 0 && <TocDrawer items={effectiveTocItems} />}
               <div className="markdown-body">
                 <div className="markdown-body">
                   {/* 正文优先走 Astro 命名 slot(文章页注入):全文 HTML 不进
