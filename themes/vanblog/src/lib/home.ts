@@ -2,9 +2,10 @@
  * 首页 / 分页页共享数据加载（原版 getIndexPageProps / getPagePagesProps 语义）。
  * index 与 /page/[p] 唯一差异是页码，取数与概览渲染统一在此。
  */
-import { safe, stripMarkdown } from '@vanblog/sdk';
+import { safe } from '@vanblog/sdk';
 import type { VanblogClient, PostExpand } from '@vanblog/sdk';
 import { renderMarkdown } from '@vanblog/base/lib/markdown/renderer';
+import { articleOverviewMarkdown } from '../vendor/articleExcerpt';
 import { upstreamDom } from './upstreamMarkdown';
 
 export interface HomeFeed {
@@ -44,9 +45,8 @@ export async function loadHomeFeed(
   const overviews = await Promise.all(
     posts.map(async (post) => {
       const md = post.content || '';
-      const parts = md.split('<!-- more -->');
-      // 无 more 标记时先 strip 成纯文本再截断(#410:原始 markdown 截断会切碎链接)
-      const overviewMd = parts.length > 1 ? parts[0] : stripMarkdown(md, 50);
+      // 对齐上游 4b4c28ad(#410):有 <!-- more --> 按标记截;无标记按 50 字预算截并补全跨界行内链接/图片
+      const overviewMd = articleOverviewMarkdown(md);
       if (!overviewMd.trim()) return '';
       try {
         const { code } = await renderMarkdown(overviewMd);
