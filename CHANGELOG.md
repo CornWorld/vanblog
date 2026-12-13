@@ -8,12 +8,20 @@
 ## [Unreleased]
 
 - 主题 `vanblog`：
-  - 修复锁定文章详情页 `PostCard` 的 `setContent` 函数 prop 在 Astro island 序列化丢失导致解锁后未重载的问题（客户端兜底 `window.location.reload()`）。
+  - 锁定文章解锁体验升级：`/api/unlock` 经 `upstreamDom` 对齐 DOM 并提取 `tocItems` 与阅读统计，`PostCard` 原位即时渲染解锁后的正文与目录（保留「解锁成功！」toast、无整页闪烁，刷新后凭解锁 cookie 走 SSR），`UnLockCard` 支持回车提交；解锁后自动重挂 `medium-zoom`、Mermaid 渲染与访问计数。
+  - 修复文章页阅读计数与卡片细节：修正 `post/[id].astro` 访问统计（移除无效 `<article>` 选择器、传真实 PocketBase 记录 ID、补传 `views` 并尊重 `noViewer`），首页文章卡按登录态门控编辑按钮，编辑链接指向真实 `/admin/edit/<id>` 与 `/admin/site`，`ImageBox` 拦截空 `src` 避免 SSR 警告与冗余请求。
+  - 跟进上游 `2b08bd42`（#451/#585）：新增手机端右侧悬浮目录抽屉（`TocDrawer`），悬浮于回到顶部按钮上方、桌面隐藏、打开时锁滚且支持 Esc/遮罩/选标题关闭与焦点回退，样式改走语义 CSS 变量兼容全调色盘。
+  - 新增阅读体验能力与主题设置开关（`theme.json`）：顶部 GPU 合成阅读进度条（`ReadingProgress.astro`、`showReadingProgress`）、文章字数与预计阅读时间（`readingTime.ts`、`showReadingTime`）、全局浏览量显示开关（`showViews`，覆盖首页卡/文章页/关于页/页脚）。
+  - 调色盘选择器（`PalettePicker`）升级：`GET /api/palettes` 现从各调色盘 `tokens.css` 解析安全色板预览（`bg`/`surface`/`text`/`accent`）及 `description`，前端展示三色圆点预览、中文名称、亮/暗徽标、勾选态、描述提示及 Esc 关闭焦点回退。
   - 跟进上游 `3a94e2a0`（#595）：文章详情页新增题头图展示（`ArticleCover`），读取 `posts.meta` 的 `cover`/`image`/`ogImage`，锁定态自动隐藏。
   - 跟进上游 `4b4c28ad`（#410）：首页概览改用 `articleOverviewMarkdown` 切分，无 `<!-- more -->` 时按 50 字符预算截断并补全跨界行内链接/图片。
   - 跟进上游 `14d38643`（#583）：通过 `theme.json` settings 开放友链页导语（`friendLinkIntro`）、申请友链说明（`friendLinkApplyContent`，支持 `{{siteName}}`/`{{description}}`/`{{url}}`/`{{logo}}` 占位符）与关于页标题（`aboutTitle`），留空保持原默认文案。
   - 补齐 `external` 评论提供方渲染：新增 `ExternalComments.astro` 并在文章页、关于页、友链页通过 Astro SSR 直出管理员配置的嵌入脚本/HTML（支持 Giscus / Utterances / Twikoo 等），同时在 `getPostCardLayoutProps` 中隔离 `artalk` 与 `external` 配置避免串扰。
-- SDK `stripMarkdown`：剥离 Markdown 符号前先将 `[text](url)` / `![alt](url)` 还原为纯文本，避免链接文字与 URL 粘连进摘要与 `meta description`。
+- 后台编辑器（`ByteMdEditor.astro`）：
+  - 跟进上游 `36d00398`/`627890da`/`83e76931`（#477/#424/#391）：Mermaid 预览改为非破坏性兄弟挂载、串行渲染队列、语法错误优雅回退与残留 `body` 测量节点自动清理。
+  - 跟进上游 `42234777`（#504/#588）：编辑器改为 `mode: 'auto'` 并在窄屏（`<800px`）tab 模式挂载常用格式工具行（H1–H3/粗体/斜体/引用/链接/图片上传/无序列表/代码）。
+  - 跟进上游 `d82d947c`（#311/#593）：新增工具栏软换行补齐开关（默认关闭，按浏览器持久化，开启后回车与多行粘贴自动补行尾双空格，自动跳过代码围栏/标题/容器/注释）。
+- SDK：`stripMarkdown` 剥离 Markdown 符号前先将 `[text](url)` / `![alt](url)` 还原为纯文本；`PaletteMeta` 新增可选 `description` 与 `preview` 色板字段。
 - MCP（dev-only，admin-only）：补齐 `POST /api/vanblog/mcp/build`（带互斥锁防并发、可选 `check`、输出 100KB 截断）与 `POST /api/vanblog/mcp/preview`（复用 `ASTRO_URL` 拉取 `/themes/<name><path>` 实时 SSR 预览，防路径穿越/SSRF），并在 SDK 新增 `pb.vanblog.mcp.build` / `pb.vanblog.mcp.preview`。
 - CI：升级 `.github/workflows/` 至 Node 24 兼容版本（`actions/checkout@v7`、`actions/setup-node@v7`、`docker/setup-buildx-action@v4`、`docker/setup-qemu-action@v4`、`golangci/golangci-lint-action@v9`、`softprops/action-gh-release@v3`）。
 
