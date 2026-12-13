@@ -249,6 +249,31 @@ export interface VanblogServices {
       error?: string;
     }>;
     overrideCheck(theme: string): Promise<string>;
+    build(
+      theme: string,
+      opts?: { check?: boolean }
+    ): Promise<{
+      ok: boolean;
+      theme: string;
+      durationMs: number;
+      output: string;
+      truncated?: boolean;
+      error?: string;
+    }>;
+    preview(
+      theme: string,
+      path?: string
+    ): Promise<{
+      ok: boolean;
+      theme: string;
+      path: string;
+      previewPath: string;
+      status: number;
+      contentType: string;
+      body: string;
+      truncated?: boolean;
+      error?: string;
+    }>;
   };
   // system exposes admin-only service management endpoints (restart).
   // restart sends SIGUSR1 to the entrypoint supervisor, which kills and
@@ -556,6 +581,33 @@ export function createVanblogServices(pb: PocketBase): VanblogServices {
           );
         return res.text();
       },
+      build: (theme, opts = {}) =>
+        pb.send("/api/vanblog/mcp/build", {
+          method: "POST",
+          body: { theme, ...(opts.check ? { check: true } : {}) },
+        }) as Promise<{
+          ok: boolean;
+          theme: string;
+          durationMs: number;
+          output: string;
+          truncated?: boolean;
+          error?: string;
+        }>,
+      preview: (theme, path = "/") =>
+        pb.send("/api/vanblog/mcp/preview", {
+          method: "POST",
+          body: { theme, path },
+        }) as Promise<{
+          ok: boolean;
+          theme: string;
+          path: string;
+          previewPath: string;
+          status: number;
+          contentType: string;
+          body: string;
+          truncated?: boolean;
+          error?: string;
+        }>,
     },
     system: {
       restart: () =>
