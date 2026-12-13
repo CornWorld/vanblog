@@ -720,6 +720,8 @@ pnpm build    # 必须成功，产物在 dist/
 | `pb_schema`      | GET  | 取 PB collection schema（仅 GET）        | `?collection=<name>`                  | `{ok, collection:{name,type,fields,...}}`                         |
 | `pb_query`       | GET  | 只读查询 PB records（仅 GET，不写操作）  | `?collection=&filter=&page=&perPage=` | `{ok, items, totalItems, totalPages, page, perPage}`              |
 | `override_check` | GET  | 跑轻量 override-check 报告（text/plain） | `?theme=<name>`                       | `node scripts/check/override-check.mjs themes/<name> app/src` 的 stdout |
+| `build`          | POST | 在 dev 容器内构建指定主题                | `{"theme": "<name>", "check"?: bool}` | `{ok, theme, durationMs, output, truncated?, error?}`             |
+| `preview`        | POST | 拉取主题在 theme-host 的实时 SSR 预览    | `{"theme": "<name>", "path"?: "/"}`   | `{ok, theme, path, previewPath, status, contentType, body, truncated?}` |
 
 ### 11.1 行为要点
 
@@ -727,6 +729,8 @@ pnpm build    # 必须成功，产物在 dist/
 - **write_file**：越界/写禁区 403；自动创建父目录；单次 content 上限 1MB。
 - **pb_schema / pb_query 仅 GET**：其它方法返回 405。`pb_query` 严格只读，**不做任何写操作**；`filter` 缺省 `1=1`，`page` 缺省 1，`perPage` 缺省 30、上限 100。
 - **override_check**：`theme` 名必须匹配 `^[A-Za-z0-9_-]+$`（否则 400）；`node` 执行失败返回 500。脚本本身**始终 exit 0**（报告工具，不是门禁）。
+- **build**：`theme` 名必须匹配 `^[A-Za-z0-9_-]+$` 且 `themes/<name>/package.json` 存在（否则 400/404）；全局互斥，同时只跑一个构建（并发返回 409）；`check: true` 先跑 `pnpm check` 再 `pnpm build`；超时 3 分钟，输出上限 100KB。
+- **preview**：校验 `theme` 与相对 `path`（必须以单 `/` 开头、拒绝 `..` 与 scheme/host，防止 SSRF），向本地 `ASTRO_URL`（默认 `http://127.0.0.1:4321`）请求 `/themes/<name><path>`（不跟随重定向，超时 10s，响应体上限 100KB），不可达返回 502。
 
 ### 11.2 路径白名单（安全关键）
 
@@ -745,9 +749,9 @@ pnpm build    # 必须成功，产物在 dist/
 
 所有端点都要求 admin（`e.Auth.GetString("role") == "admin"`），非 admin 返回 403。MCP 端点**绝不**公开暴露；用途是给 admin UI / agent 工具做 theme 与 palette 的检查与微调，不改变 `vault/`、`sdk/`、`docs/`、`scripts/` 等 control plane 内容。
 
-### 11.4 没实现的两个端点
+### 11.4 端到端链路
 
-`preview`（渲染主题的本地预览）和 `build`（在容器内跑主题构建）没有注册，要等对应的 dev-server / build 基建。
+主题作者或 agent 的闭环：先用 `write_file` 改主题文件 → `override_check` 检查覆盖契约 → `build` 触发构建 → `preview` 获取 `/themes/<name><path>` 实时 SSR 状态与 HTML 快照。
 
 ---
 

@@ -14,6 +14,7 @@
   - 跟进上游 `14d38643`（#583）：通过 `theme.json` settings 开放友链页导语（`friendLinkIntro`）、申请友链说明（`friendLinkApplyContent`，支持 `{{siteName}}`/`{{description}}`/`{{url}}`/`{{logo}}` 占位符）与关于页标题（`aboutTitle`），留空保持原默认文案。
   - 补齐 `external` 评论提供方渲染：新增 `ExternalComments.astro` 并在文章页、关于页、友链页通过 Astro SSR 直出管理员配置的嵌入脚本/HTML（支持 Giscus / Utterances / Twikoo 等），同时在 `getPostCardLayoutProps` 中隔离 `artalk` 与 `external` 配置避免串扰。
 - SDK `stripMarkdown`：剥离 Markdown 符号前先将 `[text](url)` / `![alt](url)` 还原为纯文本，避免链接文字与 URL 粘连进摘要与 `meta description`。
+- MCP（dev-only，admin-only）：补齐 `POST /api/vanblog/mcp/build`（带互斥锁防并发、可选 `check`、输出 100KB 截断）与 `POST /api/vanblog/mcp/preview`（复用 `ASTRO_URL` 拉取 `/themes/<name><path>` 实时 SSR 预览，防路径穿越/SSRF），并在 SDK 新增 `pb.vanblog.mcp.build` / `pb.vanblog.mcp.preview`。
 - CI：升级 `.github/workflows/` 至 Node 24 兼容版本（`actions/checkout@v7`、`actions/setup-node@v7`、`docker/setup-buildx-action@v4`、`docker/setup-qemu-action@v4`、`golangci/golangci-lint-action@v9`、`softprops/action-gh-release@v3`）。
 
 ## [1.2.0] — 2026-12-13
