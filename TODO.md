@@ -43,7 +43,6 @@
 
 - [ ] c8ab8ef4：auto 模式下跟随系统深浅色。本仓现在是「夜间规则或系统偏好」，晚上用浅色的用户会被判成 dark。首帧前应用已存主题这点本仓已有。要不要按上游改，和调色盘「最后点击者生效」怎么统一，需要先定。
 - [ ] 2d3282ea：自定义页面的目录索引和查询串规则。等自定义页面功能做了再对照。
-- [ ] 89446841：汇编语法高亮。本仓用 shiki，是否自带 asm / armasm 没验证。
 
 ## 4. 功能缺口
 
@@ -54,7 +53,6 @@
 - [ ] 定时发布
 - [ ] 多语言（i18n）
 - [ ] 自定义页面
-- [ ] `external` 评论提供方：配置能写，主题里没有渲染
 - [ ] MCP 的 `preview`、`build` 两个端点
 - [ ] theme host：按主题统计的请求量、加载时间、内存（可观测性）；跨主题 session 没实测；调色盘迁移策略只有 `paletteMigrationMode` 字段，逻辑没做
 - [ ] 主题 Marketplace（没有分发渠道）
@@ -62,7 +60,7 @@
 
 ## 评估过、不用动的上游提交
 
-- **已覆盖**（本仓已有等价实现或结构性规避）：2a748fd5 6aedc2e6 1031d29f 0138d30d 2aa91dc1 31dd250d aa4d5301 1f89b7e9 34bcbcbe 96df12e5 14c45c41 6b6d3b22 70a4636b ceff6d7c 81b868f4 d34ee41b 6f190091 5bc9a682 1cd8ca49 8728af40 fe9f8ace b423c432
+- **已覆盖**（本仓已有等价实现或结构性规避）：2a748fd5 6aedc2e6 1031d29f 0138d30d 2aa91dc1 31dd250d aa4d5301 1f89b7e9 34bcbcbe 96df12e5 14c45c41 6b6d3b22 70a4636b ceff6d7c 81b868f4 d34ee41b 6f190091 5bc9a682 1cd8ca49 8728af40 fe9f8ace b423c432 89446841（2026-12-14 实测 Shiki 内置 `asm`/`mipsasm`/`riscv` 双主题高亮，`armasm` 优雅降级 `plaintext`，已补 `app/test/markdown.test.mjs` 回归测试）
 - **已跟进**（2026-12-10，主题面跟进到 `81b868f4`）：3df99629 023f60f9 7f53a481 bd27b45c 39644137 72a9ff27 c6959ea6 30dd8a58 09fd3faa 34a53e92 42a5ea69 d9709ccf 0a467331 c15efc25 13ff92b2 d9087b3e 20912592 727034f8 3802b53f；2026-12-13/14 跟进 `3a94e2a0`（文章题头图 `ArticleCover`）、`4b4c28ad`（首页摘要 `articleOverviewMarkdown` 补全跨界行内链接）、`14d38643`（友链/关于页文案经 `theme.json` settings 可配置）
 - **已评估（2026-12-13，上游 `81b868f4..93782cfb`，含 v1.0.0–v2.0.1）**：
   - 安全与缓存边界本仓已结构性覆盖：`#611/#613`（`article/unlock.go` 拒绝空密码与 private、`enrich.go` 匿名脱敏、`feed/visibility_test.go`）、`1be646aa`（`caddy` `/api/files/*` 已配 `CSP sandbox` + `nosniff`）、`v2.0.1` 缓存策略（`caddy/static_routes.go` 对 `/_astro/*` 走 `file_server` + `immutable` 缺文件直接 404，稳定静态走 `must-revalidate`）。
