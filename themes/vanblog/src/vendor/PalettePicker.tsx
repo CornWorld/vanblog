@@ -14,13 +14,33 @@ import {
   applyPalette,
   SYSTEM_PALETTE,
 } from "@vanblog/sdk/browser";
-import type { PaletteMeta } from "@vanblog/sdk/browser";
+import type { PaletteMeta, PalettePreview } from "@vanblog/sdk/browser";
+
+function SwatchDots(props: { preview?: PalettePreview }) {
+  const p = props.preview;
+  const colors = [p?.bg, p?.surface, p?.accent].filter(
+    (c): c is string => typeof c === "string" && c.length > 0
+  );
+  if (colors.length === 0) return null;
+  return (
+    <span className="inline-flex items-center -space-x-1 shrink-0" aria-hidden="true">
+      {colors.map((color, idx) => (
+        <span
+          key={idx}
+          className="inline-block w-3 h-3 rounded-full border border-[var(--border)]"
+          style={{ backgroundColor: color }}
+        />
+      ))}
+    </span>
+  );
+}
 
 export default function PalettePicker(props: { sitePalette: string }) {
   const [open, setOpen] = useState(false);
   const [palettes, setPalettes] = useState<PaletteMeta[]>([]);
   const [userPref, setUserPref] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     setUserPref(getPalette());
@@ -29,9 +49,21 @@ export default function PalettePicker(props: { sitePalette: string }) {
         setOpen(false);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen((prev) => {
+          if (prev) {
+            triggerRef.current?.focus();
+          }
+          return false;
+        });
+      }
+    };
     document.addEventListener("click", onDocClick);
+    document.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("click", onDocClick);
+      document.removeEventListener("keydown", onKeyDown);
     };
   }, []);
 
@@ -50,8 +82,11 @@ export default function PalettePicker(props: { sitePalette: string }) {
   return (
     <div ref={rootRef} className="relative flex items-center">
       <button
+        ref={triggerRef}
         type="button"
         aria-label="切换调色盘"
+        aria-haspopup="menu"
+        aria-expanded={open}
         title="切换调色盘"
         data-site-palette={props.sitePalette}
         className="flex items-center cursor-pointer hover:scale-125 transform transition-all mx-4 sm:ml-2 lg:ml-6 text-[var(--text-muted)]"
@@ -73,30 +108,62 @@ export default function PalettePicker(props: { sitePalette: string }) {
         </svg>
       </button>
       {open && (
-        <div className="absolute right-0 top-full mt-2 w-60 rounded-xl border border-[var(--border)] bg-[var(--surface)] card-shadow p-2 z-50">
-          <p className="px-2 py-1 text-xs text-[var(--text-muted)]">调色盘（选它即定明暗 + 配色）</p>
+        <div
+          role="menu"
+          aria-label="调色盘列表"
+          className="absolute right-0 top-full mt-2 w-64 max-h-80 overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] card-shadow p-2 z-50"
+        >
+          <p className="px-2.5 py-1 text-xs text-[var(--text-muted)]">
+            调色盘（选它即定明暗 + 配色）
+          </p>
           <div className="flex flex-col gap-1">
             <button
               type="button"
-              className={`px-2 py-1 text-left rounded hover:bg-[var(--border)] ${
-                !userPref ? "text-[var(--accent)] font-medium" : "text-[var(--text)]"
+              role="menuitemradio"
+              aria-checked={!userPref}
+              className={`flex items-center justify-between gap-2 px-2.5 py-1.5 text-sm text-left rounded-lg hover:bg-[var(--hover)] transition-colors ${
+                !userPref ? "text-[var(--accent)] font-medium bg-[var(--fill)]" : "text-[var(--text)]"
               }`}
               onClick={() => select(SYSTEM_PALETTE)}
             >
-              跟随系统
+              <span className="truncate">跟随系统</span>
+              {!userPref && (
+                <span className="shrink-0 text-xs" aria-hidden="true">✓</span>
+              )}
             </button>
-            {palettes.map((p) => (
-              <button
-                type="button"
-                key={p.name}
-                className={`px-2 py-1 text-left rounded hover:bg-[var(--border)] ${
-                  p.name === userPref ? "text-[var(--accent)] font-medium" : "text-[var(--text)]"
-                }`}
-                onClick={() => select(p.name)}
-              >
-                {p.name}
-              </button>
-            ))}
+            {palettes.map((p) => {
+              const active = p.name === userPref;
+              const displayLabel = p.label || p.name;
+              const modeTag = p.type === "dark" ? "暗" : p.type === "light" ? "亮" : "";
+              return (
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={active}
+                  key={p.name}
+                  title={p.description || displayLabel}
+                  className={`flex items-center justify-between gap-2 px-2.5 py-1.5 text-sm text-left rounded-lg hover:bg-[var(--hover)] transition-colors ${
+                    active ? "text-[var(--accent)] font-medium bg-[var(--fill)]" : "text-[var(--text)]"
+                  }`}
+                  onClick={() => select(p.name)}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <SwatchDots preview={p.preview} />
+                    <span className="truncate">{displayLabel}</span>
+                  </span>
+                  <span className="flex items-center gap-1 shrink-0">
+                    {modeTag && (
+                      <span className="text-[10px] leading-none px-1.5 py-0.5 rounded-full border border-[var(--border)] text-[var(--text-muted)]">
+                        {modeTag}
+                      </span>
+                    )}
+                    {active && (
+                      <span className="text-xs" aria-hidden="true">✓</span>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
