@@ -17,12 +17,22 @@
 
 export type PaletteType = "dark" | "light";
 
+/** Safe CSS color preview extracted from a palette's tokens.css. */
+export type PalettePreview = {
+  bg?: string;
+  surface?: string;
+  text?: string;
+  accent?: string;
+};
+
 /** Metadata shape returned by GET /api/palettes. */
 export type PaletteMeta = {
   name: string;
   label?: string;
   version?: string;
   type?: PaletteType;
+  description?: string;
+  preview?: PalettePreview;
 };
 
 export const PALETTE_KEY = "vanblog-palette";
