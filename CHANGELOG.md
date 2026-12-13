@@ -11,7 +11,9 @@
   - 修复锁定文章详情页 `PostCard` 的 `setContent` 函数 prop 在 Astro island 序列化丢失导致解锁后未重载的问题（客户端兜底 `window.location.reload()`）。
   - 跟进上游 `3a94e2a0`（#595）：文章详情页新增题头图展示（`ArticleCover`），读取 `posts.meta` 的 `cover`/`image`/`ogImage`，锁定态自动隐藏。
   - 跟进上游 `4b4c28ad`（#410）：首页概览改用 `articleOverviewMarkdown` 切分，无 `<!-- more -->` 时按 50 字符预算截断并补全跨界行内链接/图片。
+  - 跟进上游 `14d38643`（#583）：通过 `theme.json` settings 开放友链页导语（`friendLinkIntro`）、申请友链说明（`friendLinkApplyContent`，支持 `{{siteName}}`/`{{description}}`/`{{url}}`/`{{logo}}` 占位符）与关于页标题（`aboutTitle`），留空保持原默认文案。
 - SDK `stripMarkdown`：剥离 Markdown 符号前先将 `[text](url)` / `![alt](url)` 还原为纯文本，避免链接文字与 URL 粘连进摘要与 `meta description`。
+- CI：升级 `.github/workflows/` 至 Node 24 兼容版本（`actions/checkout@v7`、`actions/setup-node@v7`、`docker/setup-buildx-action@v4`、`docker/setup-qemu-action@v4`、`golangci/golangci-lint-action@v9`、`softprops/action-gh-release@v3`）。
 
 ## [1.2.0] — 2026-12-13
 
