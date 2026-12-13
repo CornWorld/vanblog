@@ -201,6 +201,20 @@ describe('code blocks: 外壳、工具条、行标记', () => {
     assert.match(code, /<p>用 <code class="code-inline">x<\/code> 声明。<\/p>/);
     assert.equal(code.match(/<code>/g)?.length, 1);
   });
+
+  it('汇编代码块（asm / mipsasm / riscv）由 Shiki 着色，未内置方言（armasm）优雅降级不抛错', async () => {
+    for (const [lang, snippet] of [
+      ['asm', 'mov eax, 1\nret'],
+      ['mipsasm', 'addi $t0, $zero, 1'],
+      ['riscv', 'addi x1, x0, 1'],
+    ]) {
+      const { code } = await render(`\`\`\`${lang}\n${snippet}\n\`\`\`\n`);
+      assert.match(code, new RegExp(`data-language="${lang}"`));
+      assert.match(code, /style="color:#[0-9a-fA-F]{3,8};--shiki-dark:#[0-9a-fA-F]{3,8}"/, `${lang} should receive Shiki dual-theme token colors`);
+    }
+    const fallback = await render('```armasm\nMOV R0, #1\n```\n');
+    assert.match(fallback.code, /MOV R0, #1/);
+  });
 });
 
 describe('行拆分与取码', () => {
