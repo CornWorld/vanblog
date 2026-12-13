@@ -19,7 +19,7 @@ jobs:
   shellcheck:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # 不要用 koalaman/shellcheck:stable 当 job container:那个镜像里既没有
       # /bin/sh 也没有 tail,Actions 初始化容器时会用 `--entrypoint tail` 去 hold,
       # 于是每次都在 "Initialize containers" 阶段 10s 内失败(本 workflow 从加入
