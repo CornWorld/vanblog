@@ -55,6 +55,8 @@ var ReservedPaths = []string{
 	"/feed.xml",
 	"/sitemap.xml",
 	"/atom.xml",
+	"/llms.txt",
+	"/llms-full.txt",
 	"/rss/*",
 	"/debug",
 	"/debug/*",

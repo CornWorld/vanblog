@@ -173,7 +173,7 @@ const (
 // feedRootPaths:站点根的 feed/sitemap 别名,与 /api/* 一并反代到 pb。上游
 // 原版后端在根路径服务这些 URL(vendor RssButton/AuthorCard 的既有契约,且
 // 同列 ReservedPaths);pb 侧由 internal/feed 注册同名路由。
-var feedRootPaths = []string{"/feed.xml", "/atom.xml", "/sitemap.xml"}
+var feedRootPaths = []string{"/feed.xml", "/atom.xml", "/feed.json", "/sitemap.xml", "/llms.txt", "/llms-full.txt", "/post/*.md", "/posts/*.md"}
 
 const (
 
