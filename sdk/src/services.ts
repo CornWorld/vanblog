@@ -23,6 +23,8 @@ async function fetchText(pb: PocketBase, path: string): Promise<string> {
 export function stripMarkdown(md: string | undefined, max = 160): string {
   if (!md) return "";
   const text = md
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/<[^>]*>/g, "")
     .replace(/[#*_`~[\]()!>-]/g, "")
     .replace(/\n+/g, " ")
