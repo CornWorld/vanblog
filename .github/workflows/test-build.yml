@@ -77,6 +77,10 @@ jobs:
       - name: Markdown pipeline (shared by every theme + editor preview)
         run: pnpm --filter vanblog-app test:markdown
 
+      # ByteMD 编辑器加固、窄屏工具行与软换行补齐单测。
+      - name: Editor unit tests
+        run: pnpm --filter vanblog-app test:editor
+
       # 主题里的纯函数单测(Markdown 消毒的对抗样例等)。
       - name: Theme unit tests
         run: pnpm --filter @vanblog/theme-vanblog test
