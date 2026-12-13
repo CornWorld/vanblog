@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+### GEO 与订阅（2026-12-13）
+
+- Go 后端新增 `/llms.txt`、`/llms-full.txt`、`/feed.json`（JSON Feed v1.1）以及单篇原始 Markdown 端点 `/post/{slug}.md`（含 `/posts/{slug}.md`、`/api/posts/{slug}.md`，带 `X-Robots-Tag: noindex` 与 `Link: rel="canonical"`）；全部复用 `article.FindPublicPosts`，严格排除加密/私有/草稿/已删文章，并纳入 Caddy `feedRootPaths` 路由。
+
 ### 依赖升级（2026-12-11 复测后升）
 
 - TypeScript `^5.9.3` → `^6.0.3`（根/app/sdk/lab/docs 五个 manifest）：隔离实测 app/base/vanblog 的 `astro check` 均 0 错误；sdk 的 `test:models:types` 加 `--ignoreConfig`（TS 6 新增 TS5112)。此前「TS 6 破锁定区」的说法是与 pnpm 12 混测的误判（当时 222 个错误全是 hoist 丢失），1.1.0 节里那句归因更正于此。TS 7 仍被 `astro check` 拒绝。

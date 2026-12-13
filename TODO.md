@@ -67,5 +67,9 @@
 
 - **已覆盖**（本仓已有等价实现或结构性规避）：2a748fd5 6aedc2e6 1031d29f 0138d30d 2aa91dc1 31dd250d aa4d5301 1f89b7e9 34bcbcbe 96df12e5 14c45c41 6b6d3b22 70a4636b ceff6d7c 81b868f4 d34ee41b 6f190091 5bc9a682 1cd8ca49 8728af40 fe9f8ace b423c432
 - **已跟进**（2026-12-10，主题面跟进到 `81b868f4`）：3df99629 023f60f9 7f53a481 bd27b45c 39644137 72a9ff27 c6959ea6 30dd8a58 09fd3faa 34a53e92 42a5ea69 d9709ccf 0a467331 c15efc25 13ff92b2 d9087b3e 20912592 727034f8 3802b53f
+- **已评估（2026-12-13，上游 `81b868f4..93782cfb`，含 v1.0.0–v2.0.1）**：
+  - 安全与缓存边界本仓已结构性覆盖：`#611/#613`（`article/unlock.go` 拒绝空密码与 private、`enrich.go` 匿名脱敏、`feed/visibility_test.go`）、`1be646aa`（`caddy` `/api/files/*` 已配 `CSP sandbox` + `nosniff`）、`v2.0.1` 缓存策略（`caddy/static_routes.go` 对 `/_astro/*` 走 `file_server` + `immutable` 缺文件直接 404，稳定静态走 `must-revalidate`）。
+  - GEO & JSON Feed 已在 Go 侧落地：`vault/internal/feed/geo.go` 新增 `/llms.txt`、`/llms-full.txt`、`/feed.json`（JSON Feed v1.1）与 `/post/{slug}.md`（统一走 `article.FindPublicPosts` 防泄露）并纳入 Caddy `feedRootPaths` 与 `ReservedPaths`。
+  - 其余上游 v1/v2 大改（SQLite/Drizzle、Vite+React 19 后台重写、Next.js 改动、11 套主题/12 款插件市场、WebMCP）与本仓 Go+PocketBase+Astro 架构分叉，按本仓路线图评估，不直接照搬。
 - **不适用**（原版技术栈特有或功能不存在）：9e76a6d0 8743663c 5b5168fc 736311ad 6bbb7353 1e8e6b1a dee0cebc 43a13e73 d63aa163 41b44e32 adfa354c 235780ff f9e918f8 94fae32b bd5578b0 7230fe7b c1a3f9f4 f3df3699 1a327660 f38986eb 1fe039ca bb13bad2 6955dcf3 597b72bd b8414d9e e14e5413 80bb71cd 3143bac9 a6bd91d1
 - **没展开**（原版仓库的文档或内部代码）：35be3d76 e4a73ff0 ccd708ce 27978cd0
