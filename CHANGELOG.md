@@ -7,9 +7,12 @@
 
 ## [Unreleased]
 
-### GEO 与订阅（2026-12-13）
+## [1.2.0] — 2026-12-13
+
+### GEO 与订阅
 
 - Go 后端新增 `/llms.txt`、`/llms-full.txt`、`/feed.json`（JSON Feed v1.1）以及单篇原始 Markdown 端点 `/post/{slug}.md`（含 `/posts/{slug}.md`、`/api/posts/{slug}.md`，带 `X-Robots-Tag: noindex` 与 `Link: rel="canonical"`）；全部复用 `article.FindPublicPosts`，严格排除加密/私有/草稿/已删文章，并纳入 Caddy `feedRootPaths` 路由。
+- Caddy `themes_watch` 修复 `watcher.Errors` 通道关闭与错误处理（消除 Go 1.27 + `golangci-lint` v2 `errcheck` 告警）。
 
 ### 依赖升级（2026-12-11 复测后升）
 
