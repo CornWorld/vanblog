@@ -11,6 +11,7 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import AlertCard from "./AlertCard";
+import ArticleCover from "./ArticleCover";
 import CopyRight from "./CopyRight";
 import Reward from "./Reward";
 import TopPinIcon from "./TopPinIcon";
@@ -43,7 +44,7 @@ export default function (props: {
   updatedAt: Date;
   createdAt: Date;
   catelog: string;
-  setContent: (content: string) => void;
+  setContent?: (content: string) => void;
   type: "overview" | "article" | "about";
   pay?: string[];
   payDark?: string[];
@@ -62,6 +63,8 @@ export default function (props: {
   customCopyRight: string | null;
   showExpirationReminder: boolean;
   showEditButton: boolean;
+  /** 文章题头图 URL(上游 #595 / 3a94e2a0,来自 posts.meta cover/image/ogImage) */
+  cover?: string | null;
   /** SEAM: 服务端渲染管线产物 — type=article 全文 / overview 摘要 / 加密卡提示,
    * 已消毒 HTML(对应上游 raw content + 客户端 Markdown/bytemd 渲染)。
    * 文章页正文改走 children slot(见渲染处注释),本 prop 保留为 overview /
@@ -84,7 +87,15 @@ export default function (props: {
   views?: number;
 }) {
   const [lock, setLock] = useState(props.type != "overview" && props.private);
-  const { setContent } = props;
+  // SEAM: Astro island 无法序列化函数 prop,客户端水合后 props.setContent 为 undefined;
+  // 兜底为 reload,让浏览器凭 Go 刚签发的 path 限定解锁 cookie 重走 SSR 渲染全文。
+  const handleSetContent =
+    props.setContent ??
+    (() => {
+      if (typeof window !== "undefined") {
+        window.location.reload();
+      }
+    });
   const showDonate = useMemo(() => {
     if (lock) {
       return false;
@@ -121,6 +132,9 @@ export default function (props: {
         id="post-card"
         className="overflow-hidden post-card bg-white card-shadow py-4 px-1 sm:px-3 md:py-6 md:px-5 dark:bg-dark  dark:nav-shadow-dark"
       >
+        {props.type == "article" && !lock && (
+          <ArticleCover src={props.cover} alt={props.title} />
+        )}
         {props.top != 0 && <TopPinIcon></TopPinIcon>}
         <Title
           type={props.type}
@@ -152,7 +166,7 @@ export default function (props: {
           {lock ? (
             <UnLockCard
               setLock={setLock}
-              setContent={setContent}
+              setContent={handleSetContent}
               id={props.id}
             />
           ) : (

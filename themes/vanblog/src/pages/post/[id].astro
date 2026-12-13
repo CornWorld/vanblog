@@ -16,7 +16,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import ErrorNotice from '@vanblog/base/components/ErrorNotice.astro';
 import PostCard from '../../vendor/PostCard';
 import { TocCard } from '../../vendor/MarkdownTocBar';
-import { isAuthenticated, safe } from '@vanblog/sdk';
+import { isAuthenticated, postMetaString, safe } from '@vanblog/sdk';
 import { renderMarkdown } from '@vanblog/base/lib/markdown/renderer';
 import { normalizeMathDelimiters } from '@vanblog/base/lib/markdown/normalizeMathDelimiters';
 import type { Post } from '@vanblog/sdk';
@@ -160,6 +160,7 @@ const authorName = site?.author || '';
 
 const tagNames = tagIds.map((tid) => tagMap[tid]).filter(Boolean);
 const lp = getPostCardLayoutProps(site);
+const postCover = !locked ? postMetaString(data?.meta, 'cover', 'image', 'ogImage') : undefined;
 ---
 
 <BaseLayout title={data?.title || '文章不存在'} post={data && safeHtml !== null ? data : undefined} path={`/post/${id}`} sideBar={hasToc} keywords={data && safeHtml !== null ? [data.title, categoryName, ...Object.values(tagMap)].filter(Boolean).join(',') : undefined}>
@@ -190,12 +191,12 @@ const lp = getPostCardLayoutProps(site);
         private={locked}
         author={authorName}
         tags={tagNames}
+        cover={postCover}
         pre={prePost ?? undefined}
         next={nextPost ?? undefined}
         enableComment={lp.enableComment}
         commentsServer={lp.commentsServer}
         commentsSite={lp.commentsSite}
-        setContent={() => location.reload()}
       >
         {/* 正文走 slot:全文 HTML 不进 astro-island props 序列化(此前正文在
             props 属性里转义重复一份,页面体积近乎翻倍)。锁态不注入。 */}
