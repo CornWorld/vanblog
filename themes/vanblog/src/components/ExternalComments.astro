@@ -1,0 +1,22 @@
+---
+/**
+ * 外部评论提供方（site.commentsProvider === 'external'）渲染容器。
+ * 使用 Astro SSR Fragment 直出管理员在后台配置的嵌入片段（如 Giscus / Utterances / Twikoo 的 <script>），
+ * 避免 React dangerouslySetInnerHTML 不执行 <script> 标签的问题。
+ */
+interface Props {
+  script?: string;
+}
+
+const trimmed = (Astro.props.script ?? '').trim();
+---
+
+{trimmed && (
+  <div
+    id="external-comments"
+    data-comments-provider="external"
+    class="mt-4 bg-white card-shadow py-4 px-2 sm:px-4 md:py-6 md:px-6 dark:bg-dark dark:nav-shadow-dark"
+  >
+    <Fragment set:html={trimmed} />
+  </div>
+)}

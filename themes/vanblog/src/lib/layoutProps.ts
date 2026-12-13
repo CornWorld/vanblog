@@ -13,14 +13,19 @@ export interface PostCardLayoutProps {
   showCopyRight: 'true' | 'false';
   /** 上游 prop 名保留 typo(copyrightAggreement),值取平台 copyrightAgreement */
   copyrightAggreement: string;
+  commentsProvider: string;
   commentsServer: string;
   commentsSite: string;
+  /** commentsProvider === 'external' 时由管理员配置的嵌入 HTML/script */
+  commentsExternalScript: string;
 }
 
 // getSite() 返回 Partial 形态,签名放宽到结构兼容
 export function getPostCardLayoutProps(site: Partial<Site> | null | undefined): PostCardLayoutProps {
   const cfg = (site?.commentsConfig ?? {}) as Record<string, unknown>;
   const provider = String(site?.commentsProvider || '');
+  const isArtalk = provider === 'artalk';
+  const isExternal = provider === 'external';
   return {
     enableComment: provider && provider !== 'disabled' && provider !== 'off' ? 'true' : 'false',
     showExpirationReminder: site?.displayOptions?.showExpirationReminder === false ? 'false' : 'true',
@@ -28,7 +33,9 @@ export function getPostCardLayoutProps(site: Partial<Site> | null | undefined): 
     showDonateButton: site?.displayOptions?.showDonateButton === false ? 'false' : 'true',
     showCopyRight: site?.displayOptions?.showCopyRight === false ? 'false' : 'true',
     copyrightAggreement: String(site?.copyrightAgreement ?? ''),
-    commentsServer: String(cfg.server || '').replace(/\/+$/, ''),
-    commentsSite: String(cfg.site || 'VanBlog'),
+    commentsProvider: provider,
+    commentsServer: isArtalk ? String(cfg.server || '').replace(/\/+$/, '') : '',
+    commentsSite: isArtalk ? String(cfg.site || 'VanBlog') : 'VanBlog',
+    commentsExternalScript: isExternal ? String(cfg.customScript || '').trim() : '',
   };
 }

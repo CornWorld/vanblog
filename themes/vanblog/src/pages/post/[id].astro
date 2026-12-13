@@ -14,6 +14,7 @@ export const prerender = false;
 
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import ErrorNotice from '@vanblog/base/components/ErrorNotice.astro';
+import ExternalComments from '../../components/ExternalComments.astro';
 import PostCard from '../../vendor/PostCard';
 import { TocCard } from '../../vendor/MarkdownTocBar';
 import { isAuthenticated, postMetaString, safe } from '@vanblog/sdk';
@@ -202,6 +203,7 @@ const postCover = !locked ? postMetaString(data?.meta, 'cover', 'image', 'ogImag
             props 属性里转义重复一份,页面体积近乎翻倍)。锁态不注入。 */}
         {!locked && safeHtml !== null && <div set:html={safeHtml} />}
       </PostCard>
+      <ExternalComments script={lp.commentsExternalScript} />
     </Fragment>
   ) : (
     <ErrorNotice code="404" title="文章不存在" message="该文章可能已被删除、未发布，或你没有访问权限。" />

@@ -12,7 +12,9 @@ export const prerender = false;
 import BaseLayout from '../layouts/BaseLayout.astro';
 import LinkCard from '../vendor/LinkCard';
 import AuthorCard from '../components/AuthorCard.astro';
+import ExternalComments from '../components/ExternalComments.astro';
 import CommentArtalk from '../vendor/CommentArtalk';
+import { getPostCardLayoutProps } from '../lib/layoutProps';
 import { renderMarkdown } from '@vanblog/base/lib/markdown/renderer';
 import { upstreamDom } from '../lib/upstreamMarkdown';
 import { getAuthorCardProps } from '../lib/viewModel';
@@ -31,6 +33,7 @@ const siteDesc = site?.siteDesc;
 const baseUrl = site?.baseUrl || '';
 const logo = site?.authorLogo || (baseUrl ? `${baseUrl}${withBase('/logo.svg')}` : '');
 const authorCard = await getAuthorCardProps(pb, site);
+const lp = getPostCardLayoutProps(site);
 const themeSettings = await Astro.locals.getThemeSettings();
 const friendLinkIntro = resolvePageCopy(themeSettings.friendLinkIntro, DEFAULT_FRIEND_LINK_INTRO);
 
@@ -76,14 +79,15 @@ if (requireContent.trim()) {
     </div>
   </div>
 
-  {/* 原版 link.tsx 底部 WaLine 留言板（enable = 全局评论开关） */}
-  {site?.commentsProvider === 'artalk' && (
+  {/* 原版 link.tsx 底部留言板（artalk 或 external 自定义评论脚本） */}
+  {lp.commentsProvider === 'artalk' && lp.commentsServer && (
     <CommentArtalk
       client:visible
-      server={String((site?.commentsConfig as Record<string, unknown> | null)?.server || '').replace(/\/+$/, '')}
-      site={String((site?.commentsConfig as Record<string, unknown> | null)?.site || 'VanBlog')}
+      server={lp.commentsServer}
+      site={lp.commentsSite}
     />
   )}
+  <ExternalComments script={lp.commentsExternalScript} />
 
   <Fragment slot="sideBar">
     <AuthorCard {...authorCard} />

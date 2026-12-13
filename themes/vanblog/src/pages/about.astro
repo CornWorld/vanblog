@@ -13,6 +13,7 @@ export const prerender = false;
 
 import BaseLayout from '../layouts/BaseLayout.astro';
 import AuthorCard from '../components/AuthorCard.astro';
+import ExternalComments from '../components/ExternalComments.astro';
 import { renderMarkdown } from '@vanblog/base/lib/markdown/renderer';
 import { getAuthorCardProps } from '../lib/viewModel';
 
@@ -91,6 +92,7 @@ if (content.trim()) {
     commentsServer={lp.commentsServer}
     commentsSite={lp.commentsSite}
   />
+  <ExternalComments script={lp.commentsExternalScript} />
 
   <Fragment slot="sideBar">
     <AuthorCard {...authorCard} />
