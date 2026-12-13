@@ -17,9 +17,15 @@ const { initialContent = '', mediaConfig } = Astro.props
   import math from '@bytemd/plugin-math-ssr';
   import frontmatter from '@bytemd/plugin-frontmatter';
   import mediumZoom from '@bytemd/plugin-medium-zoom';
-  import mermaid from '@bytemd/plugin-mermaid';
   import remarkDirective from 'remark-directive';
   import { emoji } from '../lib/bytemd-plugins/emoji';
+  import { mermaidForEditor } from './editor/mermaidSafety';
+  import { mobileToolbarPlugin } from './editor/mobileToolbar';
+  import {
+    readSoftBreakPref,
+    softLineBreaksPlugin,
+    writeSoftBreakPref,
+  } from './editor/softLineBreaks';
   import { normalizeImage, type MediaConfig } from '../lib/media/normalizeImage';
   import { rehypeEnhance } from '../lib/markdown/plugins/rehype-enhance';
   import { rehypeCodeBlock } from '../lib/markdown/plugins/rehype-code-block';
@@ -159,6 +165,27 @@ const { initialContent = '', mediaConfig } = Astro.props
     ]},
   };
 
+  // action: 软换行补齐开关(回车/多行粘贴自动补行尾双空格,默认关闭,按浏览器持久化)
+  let softBreaksEnabled = readSoftBreakPref();
+  const softBreakAction = {
+    title: '软换行自动补双空格（点击切换）',
+    icon: '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3.5v5a2 2 0 0 1-2 2H3.5"/><path d="M6 8 3.5 10.5 6 13"/></svg>',
+    handler: {
+      type: 'action',
+      click(ctx: { editor: { focus: () => void } }) {
+        softBreaksEnabled = !softBreaksEnabled;
+        writeSoftBreakPref(softBreaksEnabled);
+        self.vanblogUI?.toast(
+          softBreaksEnabled
+            ? '软换行补齐已开启（回车/粘贴自动补行尾双空格）'
+            : '软换行补齐已关闭',
+          'info',
+        );
+        ctx.editor.focus();
+      },
+    },
+  };
+
   // 复制按钮事件绑定:取码和 ✓ 反馈在平台 helper 里,和前台主题同一个口径。
   function bindCopyBtns(markdownBody: HTMLElement) {
     markdownBody.querySelectorAll<HTMLElement>('.code-copy-btn').forEach((btn) => {
@@ -172,13 +199,15 @@ const { initialContent = '', mediaConfig } = Astro.props
 
   if (mount) {
     const plugins = [
-      gfm(), highlight(), math(), frontmatter(), mediumZoom(), mermaid(),
+      gfm(), highlight(), math(), frontmatter(), mediumZoom(), mermaidForEditor(),
       emoji(),
+      mobileToolbarPlugin({ uploadImages }),
+      softLineBreaksPlugin({ getEnabled: () => softBreaksEnabled }),
       // permalink: false——预览里用不上标题永久链接,点了还会改后台页面的 hash。
       { rehype: (p: any) => p.use(rehypeEnhance, { permalink: false }) },
       { rehype: (p: any) => p.use(rehypeCodeBlock), viewerEffect: ({ markdownBody }: any) => bindCopyBtns(markdownBody) },
       { remark: (p: any) => p.use(remarkContainerTitleSpace).use(remarkDirective).use(remarkContainer).use(remarkBareDirective) },
-      { actions: [moreAction, imgAction(), containerAction] },
+      { actions: [moreAction, imgAction(), containerAction, softBreakAction] },
     ];
 
     // ByteMD's Svelte types omit the constructor parameter — cast at boundary.
@@ -187,7 +216,7 @@ const { initialContent = '', mediaConfig } = Astro.props
       props: {
         value: mount.dataset.initial || '',
         plugins,
-        mode: 'split',
+        mode: 'auto',
         placeholder: '开始写作...',
         uploadImages,  // 拖拽/粘贴图片自动上传
       },
@@ -293,5 +322,91 @@ const { initialContent = '', mediaConfig } = Astro.props
   }
   .vb-emoji-button-active {
     background: var(--bytemd-color, #f5f5f5);
+  }
+
+  /* Mermaid 测量节点兜底隔离: 防止残留节点覆盖 CodeMirror 吞掉点击/输入(上游 #477) */
+  body > [id^='dbytemd-mermaid'],
+  body > [id^='dmermaid'],
+  body > [id^='dvb-admin-mermaid'],
+  .mermaidTooltip {
+    position: absolute !important;
+    width: 0 !important;
+    height: 0 !important;
+    overflow: hidden !important;
+    pointer-events: none !important;
+    opacity: 0 !important;
+    visibility: hidden !important;
+  }
+
+  #bytemd-editor .bytemd-body {
+    position: relative;
+  }
+  #bytemd-editor .bytemd-editor {
+    position: relative;
+    z-index: 2;
+  }
+  #bytemd-editor .bytemd-preview {
+    position: relative;
+    z-index: 1;
+    overflow: auto !important;
+  }
+  #bytemd-editor .bytemd-preview .bytemd-mermaid svg {
+    max-width: 100%;
+    height: auto;
+  }
+
+  /* 窄屏(<800px)ByteMD tab 模式下的常用格式工具行(上游 #504/#588) */
+  .vanblog-mobile-toolbar {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    vertical-align: top;
+    margin-left: 4px;
+  }
+  .vanblog-mobile-toolbar .vanblog-mobile-tool {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    margin: 0 2px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+  .vanblog-mobile-toolbar .vanblog-mobile-tool svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+  }
+  .vanblog-mobile-toolbar .vanblog-mobile-tool:hover,
+  .vanblog-mobile-toolbar .vanblog-mobile-tool:focus-visible {
+    background-color: var(--hover, #e1e4e8);
+  }
+  .vanblog-mobile-toolbar .vanblog-mobile-heading {
+    max-width: 72px;
+    height: 28px;
+    margin: 0 4px 0 2px;
+    border: 1px solid var(--border, #e1e4e8);
+    border-radius: 4px;
+    background: var(--surface, #fff);
+    color: var(--text, inherit);
+    font-size: 12px;
+  }
+  #bytemd-editor .bytemd-toolbar:has(.vanblog-mobile-toolbar) {
+    overflow-x: auto;
+    overflow-y: hidden;
+    white-space: nowrap;
+    -webkit-overflow-scrolling: touch;
+  }
+  #bytemd-editor .bytemd-toolbar:has(.vanblog-mobile-toolbar) .bytemd-toolbar-left,
+  #bytemd-editor .bytemd-toolbar:has(.vanblog-mobile-toolbar) .bytemd-toolbar-right {
+    float: none;
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
   }
 </style>

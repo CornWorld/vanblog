@@ -11,6 +11,7 @@
     "test:packs": "node --test integrations/packs/resolver.test.mjs",
     "test:lifecycle": "node --test test/lifecycle.test.mjs",
     "test:markdown": "node --import ./test/ts-hooks.mjs --test test/markdown.test.mjs",
+    "test:editor": "node --import ./test/ts-hooks.mjs --test test/editor.test.mjs",
     "test:themes": "node --test integrations/themes/index.test.mjs",
     "check": "astro check"
   },
