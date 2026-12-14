@@ -50,7 +50,7 @@
 - [ ] 定时发布
 - [ ] 多语言（i18n）
 - [ ] 自定义页面
-- [ ] theme host：按主题统计的请求量、加载时间、内存（可观测性）；跨主题 session 没实测；调色盘迁移策略只有 `paletteMigrationMode` 字段，逻辑没做
+- [ ] theme host：按主题统计的请求量、加载时间、内存（可观测性）；跨主题 session 没实测
 - [ ] 主题 Marketplace（没有分发渠道）
 - [ ] 锁定文详情页有水合竞态：`scripts/test/e2e-browser.mjs` 的 H1 能复现（React #418/#423），现在登记为已知缺陷、不门禁。SSR 输出是对的，失败只在客户端水合
 

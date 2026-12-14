@@ -67,7 +67,7 @@ theme host 扫描两个目录，同名时用户主题优先：
 | `name` | 已实现 | 唯一必填项 |
 | `recommendedPalette` | 已实现 | 站点的 `site.palette` 为空时，`/api/palette.css` 回退到当前主题的这个值（`vault/internal/palette/routes.go`） |
 | `vanblogCompatibility` | 已实现 | 形如 `"^2"`。加载时按主版本校验（`core.mjs` 的 `assertThemeCompatibility`，`THEME_COMPAT_VERSION` 目前是 2），不匹配或解析不了就拒绝加载、保持当前主题；缺省不限制 |
-| `paletteMigrationMode` | 字段能写，逻辑没做 | 原设计的切主题时迁移调色盘（§6.2）没有落地 |
+| `paletteMigrationMode` | 已实现（服务端 `silent`/`keep`） | 切主题且未显式改 `site.palette` 时，若站点未设该字段则回退到目标主题的此值；`silent` 自动切到目标主题的 `recommendedPalette`（`vault/internal/theme/migration.go`，§6.2） |
 | `recommendedDarkMode`、`schemaVersion` | 没实现 | 提案里的字段，代码不读 |
 
 `label`、`version` 这些元信息字段见作者手册 §2.1。
@@ -108,9 +108,12 @@ dev server 等价逻辑在 themes 集成的 `astro:server:setup`）。主题自�
 
 ### 6.2 实现到了哪一步
 
-落地的是回退，不是迁移：`site.palette` 有值就用它，为空才取当前主题的 `recommendedPalette`（`vault/internal/palette/routes.go`）。
+已实现两层：
 
-原设计里切主题时的三种迁移策略（`keep` / `silent` / `prompt`）没有实现，`theme.json` 和 `site` 上的 `paletteMigrationMode` 字段目前只是存着。
+1. **空值回退**：`site.palette` 有值就用它，为空才取当前主题的 `recommendedPalette`（`vault/internal/palette/routes.go`）。
+2. **切主题迁移**：`vault/internal/theme/migration.go` 挂在 `OnRecordUpdate("site")`。当 `site.activeTheme` 变化且本次保存未同时修改 `site.palette` 时，读取 `site.paletteMigrationMode`（为空则回退到目标主题 `theme.json` 的 `paletteMigrationMode`）：
+   - `silent`：校验目标主题的 `recommendedPalette` 合法后，自动写入 `site.palette`。
+   - `keep` / `prompt`（服务端无交互弹窗，按安全保守策略保持现有调色盘不变）：不改动 `site.palette`。
 
 ### 6.4 Theme 作者如何尊重 palette
 

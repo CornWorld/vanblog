@@ -96,7 +96,7 @@ themes/base/
 | `version` / `author` / `description` / `screenshot` | 主题卡片上的元信息                                                     |
 | `recommendedPalette`                               | 站点没选调色盘时，这个主题默认用哪个                                 |
 | `vanblogCompatibility`                             | 兼容性声明，如 `"^2"`。theme host 加载时校验主版本，不匹配就拒绝加载；缺省不限制 |
-| `paletteMigrationMode`                             | 字段能写，对应的迁移逻辑没有实现（[theme-host-design.md](../internal/theme-host-design.md) §6.2） |
+| `paletteMigrationMode`                             | 切主题时的默认迁移策略（`silent` 自动切到 `recommendedPalette`，其余保持原值；站点自有设置优先，见 [theme-host-design.md](../internal/theme-host-design.md) §6.2） |
 | `settings`                                         | 主题可配置项，见下                                                     |
 
 #### settings（可选）——主题可配置项

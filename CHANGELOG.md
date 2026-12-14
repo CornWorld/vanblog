@@ -8,6 +8,9 @@
 ## [Unreleased]
 
 - 主题 `vanblog`：
+  - 站内搜索体验升级：Go 后端 `/api/vanblog/search` 新增标题优先排序与去 Markdown 符文级命中摘录（`summary`）；主题搜索卡片支持 `/` 快捷键聚焦、250ms 防抖、`AbortController` 过期请求取消、结果计数与安全 `<mark>` 关键词高亮。
+  - 新增相关文章推荐区（`RelatedPosts.astro`）：基于共享标签与同分类打分推荐最多 4 篇公开文章，锁定态自动隐藏，由 `theme.json` `showRelatedPosts` 控制开关。
+  - 阅读交互与打印样式打磨：`BackToTop` 升级为语义化 `<button>` 并带 SVG 环形阅读进度；代码块工具栏新增自动换行开关与长代码块（>28 行）自动折叠/展开（文章解锁后同步重挂）；点击标题永久链接自动复制带锚点 URL 并展示内联 `✓` 反馈；新增 `@media print` 干净打印样式。
   - 锁定文章解锁体验升级：`/api/unlock` 经 `upstreamDom` 对齐 DOM 并提取 `tocItems` 与阅读统计，`PostCard` 原位即时渲染解锁后的正文与目录（保留「解锁成功！」toast、无整页闪烁，刷新后凭解锁 cookie 走 SSR），`UnLockCard` 支持回车提交；解锁后自动重挂 `medium-zoom`、Mermaid 渲染与访问计数。
   - 修复文章页阅读计数与卡片细节：修正 `post/[id].astro` 访问统计（移除无效 `<article>` 选择器、传真实 PocketBase 记录 ID、补传 `views` 并尊重 `noViewer`），首页文章卡按登录态门控编辑按钮，编辑链接指向真实 `/admin/edit/<id>` 与 `/admin/site`，`ImageBox` 拦截空 `src` 避免 SSR 警告与冗余请求。
   - 跟进上游 `2b08bd42`（#451/#585）：新增手机端右侧悬浮目录抽屉（`TocDrawer`），悬浮于回到顶部按钮上方、桌面隐藏、打开时锁滚且支持 Esc/遮罩/选标题关闭与焦点回退，样式改走语义 CSS 变量兼容全调色盘。
@@ -21,7 +24,8 @@
   - 跟进上游 `36d00398`/`627890da`/`83e76931`（#477/#424/#391）：Mermaid 预览改为非破坏性兄弟挂载、串行渲染队列、语法错误优雅回退与残留 `body` 测量节点自动清理。
   - 跟进上游 `42234777`（#504/#588）：编辑器改为 `mode: 'auto'` 并在窄屏（`<800px`）tab 模式挂载常用格式工具行（H1–H3/粗体/斜体/引用/链接/图片上传/无序列表/代码）。
   - 跟进上游 `d82d947c`（#311/#593）：新增工具栏软换行补齐开关（默认关闭，按浏览器持久化，开启后回车与多行粘贴自动补行尾双空格，自动跳过代码围栏/标题/容器/注释）。
-- SDK：`stripMarkdown` 剥离 Markdown 符号前先将 `[text](url)` / `![alt](url)` 还原为纯文本；`PaletteMeta` 新增可选 `description` 与 `preview` 色板字段。
+- 主题切换调色盘迁移：`vault/internal/theme/migration.go` 落地 `OnRecordUpdate("site")` 钩子，切 `site.activeTheme` 且未显式改 `palette` 时按 `paletteMigrationMode`（优先站点值，回退目标 `theme.json`）在 `silent` 模式下自动采纳目标主题 `recommendedPalette`（经合法性校验）。
+- SDK：`stripMarkdown` 剥离 Markdown 符号前先将 `[text](url)` / `![alt](url)` 还原为纯文本；`PaletteMeta` 新增可选 `description` 与 `preview` 色板字段；`SearchResult` 新增可选 `summary` 与 `createdAt` 字段。
 - MCP（dev-only，admin-only）：补齐 `POST /api/vanblog/mcp/build`（带互斥锁防并发、可选 `check`、输出 100KB 截断）与 `POST /api/vanblog/mcp/preview`（复用 `ASTRO_URL` 拉取 `/themes/<name><path>` 实时 SSR 预览，防路径穿越/SSRF），并在 SDK 新增 `pb.vanblog.mcp.build` / `pb.vanblog.mcp.preview`。
 - CI：升级 `.github/workflows/` 至 Node 24 兼容版本（`actions/checkout@v7`、`actions/setup-node@v7`、`docker/setup-buildx-action@v4`、`docker/setup-qemu-action@v4`、`golangci/golangci-lint-action@v9`、`softprops/action-gh-release@v3`）。
 
