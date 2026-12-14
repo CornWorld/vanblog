@@ -150,6 +150,9 @@ type SearchResult struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	Path  string `json:"path"`
+	// Summary is a plain-text excerpt centered on the first query match (or
+	// leading prose when the match is title-only).
+	Summary string `json:"summary,omitempty"`
 	// CreatedAt (YYYY-MM-DD) feeds the theme's search-result list date column
 	// (vendor ArticleList renders dayjs(createdAt)).
 	CreatedAt string `json:"createdAt"`
@@ -219,6 +222,10 @@ func (m *Manager) GetTimeline() ([]TimelineEntry, error) {
 // For a production blog with many articles, consider SQLite FTS5,
 // but LIKE is sufficient for personal blogs (< 10k articles).
 func (m *Manager) Search(query string, limit int) ([]SearchResult, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return []SearchResult{}, nil
+	}
 	if limit <= 0 {
 		limit = 20
 	}
@@ -226,23 +233,33 @@ func (m *Manager) Search(query string, limit int) ([]SearchResult, error) {
 		limit = 100
 	}
 
-	// Search in title and content using OR
+	// Search in title and content using OR (FindPublicPosts excludes drafts,
+	// deleted, private, and password-protected posts).
 	records, err := FindPublicPosts(m.app, "title~{:query} || content~{:query}",
 		"-created", limit, 0, dbx.Params{"query": query})
 	if err != nil {
 		return nil, fmt.Errorf("article: search query failed: %w", err)
 	}
 
-	results := make([]SearchResult, 0, len(records))
+	qLower := strings.ToLower(query)
+	titleMatches := make([]SearchResult, 0, len(records))
+	bodyMatches := make([]SearchResult, 0, len(records))
 	for _, r := range records {
-		results = append(results, SearchResult{
+		title := r.GetString("title")
+		hit := SearchResult{
 			ID:        r.Id,
-			Title:     r.GetString("title"),
+			Title:     title,
 			Path:      r.GetString("pathname"),
+			Summary:   buildSearchSnippet(r.GetString("content"), query, searchSnippetMaxRunes),
 			CreatedAt: r.GetDateTime("created").Time().Format("2006-01-02"),
-		})
+		}
+		if strings.Contains(strings.ToLower(title), qLower) {
+			titleMatches = append(titleMatches, hit)
+		} else {
+			bodyMatches = append(bodyMatches, hit)
+		}
 	}
-	return results, nil
+	return append(titleMatches, bodyMatches...), nil
 }
 
 // Publish changes a post's status from draft to published.
