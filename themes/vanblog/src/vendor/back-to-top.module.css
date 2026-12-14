@@ -17,4 +17,6 @@
   cursor: pointer;
   text-align: center;
   box-shadow: 2px 2px 10px 0 rgba(0, 0, 0, 0.15);
+  border: 0;
+  padding: 0;
 }

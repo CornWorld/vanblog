@@ -319,12 +319,66 @@ html.dark {
 
 /* ── Code block enhancements ── */
 .code-collapsed {
-  max-height: 22em;
-  overflow: hidden;
+  max-height: 24em;
+  overflow: hidden !important;
+  position: relative;
 }
-.code-wrap-enabled {
+.code-collapsed::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4.5em;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--surface));
+}
+.code-wrap-enabled,
+.code-wrap-enabled code,
+.code-wrap-enabled .code-line,
+.code-wrap-enabled .code-line-content {
   white-space: pre-wrap !important;
-  word-break: break-all;
+  word-break: break-word;
+}
+.markdown-body .code-wrap-btn {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  line-height: 21px;
+  padding: 0 6px;
+  margin-right: 4px;
+  border-radius: 4px;
+  cursor: pointer;
+  opacity: 0.78;
+  transition: opacity 0.15s, color 0.15s, background-color 0.15s;
+}
+.markdown-body .code-wrap-btn:hover,
+.markdown-body .code-wrap-btn.is-active {
+  opacity: 1;
+  color: var(--accent);
+  background: var(--hover);
+}
+.markdown-body .code-expand-btn {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: var(--fill);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.8;
+  padding: 4px 12px;
+  cursor: pointer;
+  text-align: center;
+  transition: color 0.15s, background-color 0.15s;
+}
+.markdown-body .code-expand-btn:hover {
+  color: var(--accent);
+  background: var(--hover);
+}
+.markdown-body .heading-permalink[data-copied="true"] {
+  color: var(--accent);
 }
 
 /* ── Markdown 标题:整行可点(点击改 hash,见 BaseLayout 的点击委托),给出手型。
@@ -416,5 +470,57 @@ article hr {
   html.theme-transition .post-viewer,
   html.theme-transition .toc-wrapper {
     transition-delay: 0.08s;
+  }
+}
+
+/* ── Print stylesheet: crisp distraction-free article printing / PDF export ── */
+@media print {
+  #nav,
+  #nav-mobile,
+  .bm-overlay,
+  .bm-menu-wrap,
+  .vanblog-sider,
+  .toc-drawer-root,
+  #vb-reading-progress,
+  #artalk-container,
+  .vb-mermaid-toolbar,
+  .code-copy-btn,
+  .code-wrap-btn,
+  .code-expand-btn,
+  .heading-permalink,
+  button[aria-label="返回顶部"] {
+    display: none !important;
+  }
+
+  body,
+  html {
+    background: #fff !important;
+    color: #111 !important;
+  }
+
+  .vanblog-main {
+    max-width: 100% !important;
+    width: 100% !important;
+  }
+
+  .post-card,
+  .card-post,
+  .card-shadow {
+    box-shadow: none !important;
+    background: #fff !important;
+  }
+
+  .code-collapsed {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  .code-collapsed::after {
+    display: none !important;
+  }
+
+  pre,
+  blockquote,
+  img {
+    break-inside: avoid;
   }
 }

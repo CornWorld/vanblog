@@ -257,15 +257,96 @@ const paletteTypeMap = buildPaletteTypeMap(palettes.data ?? []);
     <script>
       import { copyWithFeedback } from '@vanblog/base/lib/markdown/code-copy';
 
+      const CODE_COLLAPSE_THRESHOLD = 28;
+
+      function enhanceCodeBlocks() {
+        document.querySelectorAll<HTMLElement>('.markdown-body .code-block-wrapper').forEach((wrapper) => {
+          if (wrapper.dataset.vbEnhanced === '1') return;
+          wrapper.dataset.vbEnhanced = '1';
+
+          const header = wrapper.querySelector<HTMLElement>('.header-right');
+          const pre = wrapper.querySelector<HTMLElement>('pre');
+          if (header && pre && !header.querySelector('.code-wrap-btn')) {
+            const wrapBtn = document.createElement('button');
+            wrapBtn.type = 'button';
+            wrapBtn.className = 'code-wrap-btn';
+            wrapBtn.textContent = '换行';
+            wrapBtn.title = '切换自动换行';
+            wrapBtn.setAttribute('aria-label', '切换自动换行');
+            wrapBtn.setAttribute('aria-pressed', 'false');
+            wrapBtn.addEventListener('click', (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              const active = pre.classList.toggle('code-wrap-enabled');
+              wrapBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+              wrapBtn.classList.toggle('is-active', active);
+            });
+            const copyBtn = header.querySelector('.code-copy-btn');
+            if (copyBtn) {
+              header.insertBefore(wrapBtn, copyBtn);
+            } else {
+              header.appendChild(wrapBtn);
+            }
+          }
+
+          if (pre && !wrapper.querySelector('.code-expand-btn')) {
+            const lineCount = pre.querySelectorAll('.code-line').length;
+            if (lineCount > CODE_COLLAPSE_THRESHOLD) {
+              pre.classList.add('code-collapsed');
+              const expandBtn = document.createElement('button');
+              expandBtn.type = 'button';
+              expandBtn.className = 'code-expand-btn';
+              expandBtn.textContent = `展开全部 (${lineCount} 行)`;
+              expandBtn.setAttribute('aria-expanded', 'false');
+              expandBtn.addEventListener('click', (ev) => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                const collapsed = pre.classList.toggle('code-collapsed');
+                expandBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+                expandBtn.textContent = collapsed ? `展开全部 (${lineCount} 行)` : '收起代码';
+              });
+              wrapper.appendChild(expandBtn);
+            }
+          }
+        });
+      }
+
+      enhanceCodeBlocks();
+      window.addEventListener('vanblog:post-unlocked', () => {
+        window.requestAnimationFrame(enhanceCodeBlocks);
+      });
+
       // ── 全局 markdown 交互委托(上游 bytemd viewerEffect 语义,全页生效)──
-      // 代码复制:customCodeBlock btn → 最近 code;标题点击改 hash:headingPlugin。
-      // 事件委托覆盖首页概览/分页/文章/关于等全部 markdown 渲染面,island 后水合亦生效。
-      // 取码与 ✓ 反馈在平台 helper 里,和后台编辑器预览、base 主题同一份。
+      // 代码复制:customCodeBlock btn → 最近 code;标题点击改 hash:headingPlugin;
+      // 点击 .heading-permalink 额外复制完整章节链接并给出 ✓ 反馈。
       document.addEventListener('click', (e) => {
         const t = e.target as HTMLElement;
         const btn = t.closest?.('.code-copy-btn');
         if (btn) {
           copyWithFeedback(btn);
+          return;
+        }
+        const permalink = t.closest?.('.heading-permalink') as HTMLAnchorElement | null;
+        if (permalink) {
+          e.preventDefault();
+          const heading = permalink.closest('.markdown-heading');
+          const id = heading?.getAttribute('data-id') || permalink.getAttribute('href')?.replace(/^#/, '');
+          if (id) {
+            const hash = `#${encodeURIComponent(id)}`;
+            const fullUrl = `${window.location.origin}${window.location.pathname}${hash}`;
+            window.history.replaceState(null, '', hash);
+            navigator.clipboard?.writeText(fullUrl).then(() => {
+              const prev = permalink.textContent || '#';
+              permalink.textContent = '✓';
+              permalink.dataset.copied = 'true';
+              window.setTimeout(() => {
+                if (permalink.dataset.copied === 'true') {
+                  permalink.textContent = prev;
+                  delete permalink.dataset.copied;
+                }
+              }, 1500);
+            }).catch(() => { /* clipboard unavailable */ });
+          }
           return;
         }
         const h = t.closest?.('.markdown-heading');
