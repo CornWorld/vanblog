@@ -10,7 +10,29 @@
  */
 import dayjs from "dayjs";
 import { withBase } from "../lib/base"; // SEAM: 站内链接带主题 base 前缀
+import { splitHighlightSegments } from "../lib/searchHighlight";
 import type { SearchHit } from "./seams/search";
+
+function HighlightedText(props: { text: string; query?: string }) {
+  if (!props.query) return <>{props.text}</>;
+  const segments = splitHighlightSegments(props.text, props.query);
+  return (
+    <>
+      {segments.map((seg, idx) =>
+        seg.match ? (
+          <mark
+            key={idx}
+            className="bg-[var(--accent)]/15 text-[var(--accent)] font-medium rounded-xs px-0.5"
+          >
+            {seg.text}
+          </mark>
+        ) : (
+          <span key={idx}>{seg.text}</span>
+        )
+      )}
+    </>
+  );
+}
 
 export default function ArticleList(props: {
   articles: SearchHit[];
@@ -19,6 +41,8 @@ export default function ArticleList(props: {
   onClick?: () => void;
   /** Optional data-* attr on each result <a>, used by the search dialog. */
   itemAttr?: string;
+  /** Optional search query to highlight in titles and render matching summary snippets. */
+  highlightQuery?: string;
 }) {
   return (
     <div className="space-y-2" onClick={props.onClick}>
@@ -30,14 +54,21 @@ export default function ArticleList(props: {
           rel={props.openArticleLinksInNewWindow ? "noreferrer" : undefined}
           {...(props.itemAttr ? { [props.itemAttr]: "" } : {})}
         >
-          <div className="dark:border-dark-2 dark:hover:border-nav-dark-light flex items-center border-b pb-1 border-dashed cursor-pointer group border-gray-200 hover:border-gray-400 ">
-            <div className="text-gray-400 grow-0 shrink-0 text-sm  group-hover:text-gray-600 dark:text-dark-400 dark:group-hover:text-dark-light">
+          <div className="dark:border-dark-2 dark:hover:border-nav-dark-light flex items-start border-b pb-1.5 border-dashed cursor-pointer group border-gray-200 hover:border-gray-400 ">
+            <div className="text-gray-400 grow-0 shrink-0 text-sm pt-0.5 group-hover:text-gray-600 dark:text-dark-400 dark:group-hover:text-dark-light">
               {dayjs(article.createdAt).format(
                 props.showYear ? "YYYY-MM-DD" : "MM-DD"
               )}
             </div>
-            <div className="ml-2 md:ml-4 text-base grow shrink overflow-hidden text-gray-600 group-hover:text-gray-800 dark:text-dark dark:group-hover:text-dark">
-              {article.title}
+            <div className="ml-2 md:ml-4 grow shrink min-w-0 overflow-hidden">
+              <div className="text-base text-gray-600 group-hover:text-gray-800 dark:text-dark dark:group-hover:text-dark">
+                <HighlightedText text={article.title} query={props.highlightQuery} />
+              </div>
+              {props.highlightQuery && article.summary && (
+                <p className="mt-0.5 text-xs text-[var(--text-muted)] line-clamp-2 leading-relaxed">
+                  <HighlightedText text={article.summary} query={props.highlightQuery} />
+                </p>
+              )}
             </div>
           </div>
         </a>

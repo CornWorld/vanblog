@@ -25,10 +25,14 @@ interface RawHit {
   createdAt?: unknown;
 }
 
-export async function searchArticles(q: string, limit?: number): Promise<SearchHit[]> {
+export async function searchArticles(
+  q: string,
+  limit?: number,
+  signal?: AbortSignal
+): Promise<SearchHit[]> {
   const params = new URLSearchParams({ q });
   if (limit != null) params.set("limit", String(limit));
-  const res = await fetch(`/api/vanblog/search?${params.toString()}`);
+  const res = await fetch(`/api/vanblog/search?${params.toString()}`, { signal });
   if (!res.ok) {
     throw new Error(`search failed: ${res.status}`);
   }

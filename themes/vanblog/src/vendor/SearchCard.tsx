@@ -22,6 +22,7 @@ import { searchArticles } from "./seams/search";
 import type { SearchHit } from "./seams/search";
 import ArticleList from "./ArticleList";
 import KeyCard from "./KeyCard";
+import { shouldOpenSearchOnSlash } from "../lib/searchHighlight";
 import {
   SEARCH_CLEAR_BUTTON_CLASS,
   SEARCH_CLEAR_LABEL,
@@ -60,6 +61,8 @@ const SearchCard = forwardRef<
   const inputRef = useRef<HTMLInputElement>(null);
   const visibleRef = useRef(props.visible);
   const setVisibleRef = useRef(props.setVisible);
+  const reqIdRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
   visibleRef.current = props.visible;
   setVisibleRef.current = props.setVisible;
 
@@ -99,6 +102,11 @@ const SearchCard = forwardRef<
         onClose: closeSearch,
       });
       if (shortcut) return;
+      if (shouldOpenSearchOnSlash(ev, visibleRef.current)) {
+        ev.preventDefault();
+        openSearch();
+        return;
+      }
       if (!visibleRef.current || !innerRef.current) return;
       handleSearchDialogKeyDown({
         key: ev.key,
@@ -123,21 +131,39 @@ const SearchCard = forwardRef<
       });
     }
   }, [props.visible]);
-  const onSearch = async (search: string) => {
+  const onSearch = async (query: string) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const reqId = ++reqIdRef.current;
     setTyping(false);
     setLoading(true);
-    const resultFromServer = await searchArticles(search);
-    setResult(resultFromServer);
-    setLoading(false);
+    try {
+      const resultFromServer = await searchArticles(query, undefined, controller.signal);
+      if (reqId !== reqIdRef.current) return;
+      setResult(resultFromServer);
+      setLoading(false);
+    } catch (err) {
+      if ((err as { name?: string })?.name === "AbortError" || reqId !== reqIdRef.current) {
+        return;
+      }
+      setResult([]);
+      setLoading(false);
+    }
   };
   // SEAM(inline-debounce)
-  // 搜索防抖:输入停 500ms 再发请求,新输入取消旧计时。
-  // (上游用 react-use 的 useDebounce;CJS 包的 named export 在 Node ESM
-  // 命名空间导入下解析不出——三轮导入写法均无法在 SSR 运行时稳定,
-  // 组件仅此一处用该库,直接内联替掉依赖。)
+  // 搜索防抖:输入停 250ms 再发请求,新输入取消旧计时与在途请求(防止乱序覆盖)。
   useEffect(() => {
-    if (search.trim() === "") return;
-    const t = setTimeout(() => onSearch(search), 500);
+    if (search.trim() === "") {
+      abortRef.current?.abort();
+      reqIdRef.current += 1;
+      setLoading(false);
+      setTyping(false);
+      return;
+    }
+    const t = setTimeout(() => {
+      void onSearch(search);
+    }, 250);
     return () => clearTimeout(t);
   }, [search]);
 
@@ -173,6 +199,7 @@ const SearchCard = forwardRef<
             showYear={true}
             articles={result}
             itemAttr={SEARCH_RESULT_ATTR}
+            highlightQuery={search.trim()}
             openArticleLinksInNewWindow={props.openArticleLinksInNewWindow}
             onClick={closeSearch}
           ></ArticleList>
@@ -316,6 +343,14 @@ const SearchCard = forwardRef<
           style={{ maxHeight: 400, overflowY: "auto" }}
         >
           {renderResult()}
+        </div>
+        <div className="mt-3 pt-2 border-t border-[var(--border)] flex items-center justify-between text-xs text-[var(--text-muted)] select-none">
+          <span>
+            {search.trim() && !loading && !typing
+              ? `找到 ${result.length} 篇文章`
+              : "按 / 或 ⌘K 随时搜索"}
+          </span>
+          <span className="hidden sm:inline">↑↓ 选择 · Enter 打开 · Esc 关闭</span>
         </div>
       </div>
     </div>

@@ -14,6 +14,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import ErrorState from '../components/ErrorState.astro';
 import { safe } from '@vanblog/sdk';
 import { withBase } from '../lib/base';
+import { splitHighlightSegments } from '../lib/searchHighlight';
 const pb = Astro.locals.pb;
 
 const q = (Astro.url.searchParams.get('q') || '').trim();
@@ -48,12 +49,27 @@ const { data: results = [], error } = searched
   {!error && results.length > 0 && (
     <ul class="space-y-3">
       {results.map(r => (
-        <li class="card-post">
-          <a href={withBase(`/post/${(r.path || r.id).replace(/^\//, '')}`)} class="font-medium text-[var(--text)] hover:text-[var(--accent)] no-underline">
-            {r.title}
-          </a>
-          {r.path && (
-            <span class="ml-2 text-sm text-[var(--text-muted)]">{r.path}</span>
+        <li class="card-post rounded-lg">
+          <div class="flex items-baseline justify-between gap-3">
+            <a href={withBase(`/post/${(r.path || r.id).replace(/^\//, '')}`)} class="font-medium text-[var(--text)] hover:text-[var(--accent)] no-underline">
+              {splitHighlightSegments(r.title, q).map(seg =>
+                seg.match
+                  ? <mark class="bg-[var(--accent)]/15 text-[var(--accent)] font-medium rounded-xs px-0.5">{seg.text}</mark>
+                  : seg.text
+              )}
+            </a>
+            {r.createdAt && (
+              <span class="shrink-0 text-xs text-[var(--text-muted)]">{r.createdAt}</span>
+            )}
+          </div>
+          {r.summary && (
+            <p class="mt-1.5 text-sm text-[var(--text-muted)] line-clamp-2 leading-relaxed">
+              {splitHighlightSegments(r.summary, q).map(seg =>
+                seg.match
+                  ? <mark class="bg-[var(--accent)]/15 text-[var(--accent)] font-medium rounded-xs px-0.5">{seg.text}</mark>
+                  : seg.text
+              )}
+            </p>
           )}
         </li>
       ))}
