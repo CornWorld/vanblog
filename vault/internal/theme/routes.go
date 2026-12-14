@@ -24,8 +24,9 @@ import (
 // separators or ".." segments can never escape the themes roots.
 var themeNamePattern = regexp.MustCompile(`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`)
 
-// New registers theme enumeration route on the PB server.
+// New registers theme enumeration route and site theme-switch hooks on PB.
 func New(app core.App) {
+	app.OnRecordUpdate("site").BindFunc(applyPaletteMigrationOnThemeSwitch)
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		se.Router.GET("/api/themes", serveThemes)
 		se.Router.GET("/api/vanblog/theme-settings/{theme}", serveThemeSettings)
