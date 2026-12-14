@@ -1,0 +1,54 @@
+---
+import dayjs from 'dayjs';
+import utc from 'dayjs/plugin/utc';
+import { articlePath, withBase } from '../lib/base';
+import type { ScoredRelatedPost } from '../lib/relatedPosts';
+
+dayjs.extend(utc);
+
+export interface Props {
+  posts: ScoredRelatedPost[];
+  openInNewWindow?: boolean;
+}
+
+const { posts, openInNewWindow = false } = Astro.props;
+const target = openInNewWindow ? '_blank' : '_self';
+const rel = openInNewWindow ? 'noreferrer' : undefined;
+---
+
+{posts.length > 0 && (
+  <section
+    aria-label="相关文章"
+    class="mt-4 bg-white card-shadow py-4 px-3 sm:px-5 md:py-5 md:px-6 dark:bg-dark dark:nav-shadow-dark"
+  >
+    <h2 class="text-base font-medium text-[var(--text)] mb-3 mt-0">相关文章</h2>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {posts.map((item) => {
+        const href = withBase(`/post/${articlePath(item.pathname, item.id)}`);
+        const dateStr = item.created
+          ? dayjs(item.created).utcOffset(480).format('YYYY-MM-DD')
+          : '';
+        return (
+          <a
+            href={href}
+            target={target}
+            rel={rel}
+            class="group block rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 no-underline transition-colors hover:border-[var(--accent)]"
+          >
+            <div class="text-sm font-medium text-[var(--text)] group-hover:text-[var(--accent)] line-clamp-2 leading-snug">
+              {item.title}
+            </div>
+            {(dateStr || item.categoryName) && (
+              <div class="mt-1.5 flex items-center gap-2 text-xs text-[var(--text-muted)]">
+                {dateStr && <span>{dateStr}</span>}
+                {item.categoryName && (
+                  <span class="truncate">· {item.categoryName}</span>
+                )}
+              </div>
+            )}
+          </a>
+        );
+      })}
+    </div>
+  </section>
+)}

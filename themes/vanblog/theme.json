@@ -40,6 +40,11 @@
       "label": "显示字数与预计阅读时间",
       "default": true
     },
+    "showRelatedPosts": {
+      "type": "boolean",
+      "label": "显示相关文章推荐",
+      "default": true
+    },
     "friendLinkIntro": {
       "type": "string",
       "label": "友链页导语",

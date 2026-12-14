@@ -16,6 +16,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import ErrorNotice from '@vanblog/base/components/ErrorNotice.astro';
 import ExternalComments from '../../components/ExternalComments.astro';
 import ReadingProgress from '../../components/ReadingProgress.astro';
+import RelatedPosts from '../../components/RelatedPosts.astro';
 import PostCard from '../../vendor/PostCard';
 import { TocCard } from '../../vendor/MarkdownTocBar';
 import { isAuthenticated, postMetaString, safe } from '@vanblog/sdk';
@@ -25,6 +26,8 @@ import type { Post } from '@vanblog/sdk';
 import { extractHeadings, hasHeadings } from '../../lib/toc';
 import { estimateReadingStats } from '../../lib/readingTime';
 import type { ReadingStats } from '../../lib/readingTime';
+import { selectRelatedPosts } from '../../lib/relatedPosts';
+import type { ScoredRelatedPost } from '../../lib/relatedPosts';
 import { getPostCardLayoutProps } from '../../lib/layoutProps';
 import { articlePath } from '../../lib/base';
 import { upstreamDom } from '../../lib/upstreamMarkdown';
@@ -172,9 +175,48 @@ const themeSettings = await Astro.locals.getThemeSettings();
 const showViews = themeSettings.showViews !== false;
 const showReadingProgress = themeSettings.showReadingProgress !== false;
 const showReadingTime = themeSettings.showReadingTime !== false;
+const showRelatedPosts = themeSettings.showRelatedPosts !== false;
 const postCover = !locked ? postMetaString(data?.meta, 'cover', 'image', 'ogImage') : undefined;
 const readingStats: ReadingStats | null =
   !locked && showReadingTime && unlockedMarkdown ? estimateReadingStats(unlockedMarkdown) : null;
+
+let relatedPosts: ScoredRelatedPost[] = [];
+if (data?.id && !locked && showRelatedPosts && (data.category || (data.tags && data.tags.length > 0))) {
+  const currentId = data.id;
+  const currentCategory = data.category;
+  const currentTags = data.tags;
+  const { data: candidates } = await safe(
+    () =>
+      pb.collection('posts').getList<Post & { expand?: { category?: { name?: string } } }>(1, 60, {
+        filter: 'status = "published" && deleted = false && private = false && hasPassword = false',
+        sort: '-created',
+        fields: 'id,title,pathname,created,category,tags,private,hasPassword,deleted,status,expand.category.name',
+        expand: 'category',
+      }),
+    'post-related',
+  );
+  if (candidates?.items?.length) {
+    relatedPosts = selectRelatedPosts(
+      { id: currentId, category: currentCategory, tags: currentTags },
+      candidates.items
+        .filter((item): item is Post & { id: string; expand?: { category?: { name?: string } } } => Boolean(item.id))
+        .map((item) => ({
+          id: item.id,
+          title: item.title,
+          pathname: item.pathname,
+          created: item.created,
+          category: item.category,
+          tags: item.tags,
+          private: item.private,
+          hasPassword: item.hasPassword,
+          deleted: item.deleted,
+          status: item.status,
+          categoryName: item.expand?.category?.name || '',
+        })),
+      4,
+    );
+  }
+}
 ---
 
 <BaseLayout title={data?.title || '文章不存在'} post={data && safeHtml !== null ? data : undefined} path={`/post/${id}`} sideBar={hasToc} keywords={data && safeHtml !== null ? [data.title, categoryName, ...Object.values(tagMap)].filter(Boolean).join(',') : undefined}>
@@ -221,6 +263,12 @@ const readingStats: ReadingStats | null =
             props 属性里转义重复一份,页面体积近乎翻倍)。锁态不注入。 */}
         {!locked && safeHtml !== null && <div set:html={safeHtml} />}
       </PostCard>
+      {!locked && relatedPosts.length > 0 && (
+        <RelatedPosts
+          posts={relatedPosts}
+          openInNewWindow={site?.displayOptions?.openArticleLinksInNewWindow === true}
+        />
+      )}
       <ExternalComments script={lp.commentsExternalScript} />
     </Fragment>
   ) : (
