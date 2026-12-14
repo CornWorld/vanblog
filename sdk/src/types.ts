@@ -21,6 +21,8 @@ export interface SearchResult {
   id: string;
   title: string;
   path: string;
+  summary?: string;
+  createdAt?: string;
 }
 
 export interface TrashEntry {
