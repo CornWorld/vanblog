@@ -1,4 +1,4 @@
-/* UPSTREAM: packages/website/utils/articleExcerpt.ts@4b4c28ad37734704ad8245d1eca11d2396249120
+/* UPSTREAM: packages/website/utils/articleExcerpt.ts@39bad44cc38a50cf45bf08c96ad9afc404a9bf1d
  * SEAM: 无 — 逐字搬运(上游 #410:无 <!-- more --> 时按 50 字符切分但不截断行内链接/图片)。
  * 上游 fix → 对本文件 apply patch。
  */
@@ -17,13 +17,59 @@ export function articleOverviewMarkdown(
   if (!content) {
     return content;
   }
-  if (content.includes("<!-- more -->")) {
-    return content.split("<!-- more -->")[0];
+  const divider = findExcerptDivider(content);
+  if (divider >= 0) {
+    return content.slice(0, divider);
   }
   if (content.length <= maxChars) {
     return content;
   }
   return completeTruncatedInlineLinks(content, maxChars);
+}
+
+/**
+ * Index of a real `<!-- more -->` divider, or -1. A marker inside a fenced
+ * code block or an inline code span is documentation, not a divider
+ * (upstream excerptSource, 5a518473; reimplemented without a Markdown
+ * parser dependency).
+ */
+function findExcerptDivider(content: string): number {
+  const masked = content.split("");
+  const blank = (from: number, to: number) => {
+    for (let i = from; i < to; i++) {
+      if (masked[i] !== "\n") masked[i] = " ";
+    }
+  };
+  let fenceChar = "";
+  let fenceLen = 0;
+  let lineStart = 0;
+  for (const line of content.split("\n")) {
+    const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+    if (marker && (!fenceChar || (marker[1][0] === fenceChar && marker[1].length >= fenceLen))) {
+      fenceChar = fenceChar ? "" : marker[1][0];
+      fenceLen = fenceChar ? marker[1].length : 0;
+      blank(lineStart, lineStart + line.length);
+    } else if (fenceChar) {
+      blank(lineStart, lineStart + line.length);
+    }
+    lineStart += line.length + 1;
+  }
+  const text = masked.join("");
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] !== "`") {
+      i++;
+      continue;
+    }
+    let run = 1;
+    while (text[i + run] === "`") run++;
+    const close = text.indexOf("`".repeat(run), i + run);
+    if (close < 0) break;
+    blank(i, close + run);
+    i = close + run;
+  }
+  const match = /(?:^|\n)[ \t]{0,3}(<!--\s*more\s*-->)/i.exec(masked.join(""));
+  return match ? match.index + match[0].indexOf(match[1]) : -1;
 }
 
 function completeTruncatedInlineLinks(source: string, maxChars: number): string {
@@ -33,6 +79,8 @@ function completeTruncatedInlineLinks(source: string, maxChars: number): string 
       end = Math.max(end, range.end);
     }
   }
+  // Never leave half a Unicode character at the edge of a short card.
+  if (/[\uD800-\uDBFF]/.test(source[end - 1])) end++;
   return source.slice(0, end);
 }
 

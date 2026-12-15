@@ -13,35 +13,37 @@ export default function Viewer(props: {
   initial: number;
 }) {
   const [viewer, setViewer] = useState(0);
-  const { current } = useRef<{ hasInit: boolean }>({ hasInit: false });
+  const lastKeyRef = useRef<string>("");
+  const key = `${props.id}:${props.shouldAddViewer}:${props.initial}`;
   useEffect(() => {
-    if (!current.hasInit) {
-      current.hasInit = true;
-      const res = props.initial;
-      if (!res) {
-        if (localStorage?.getItem("noViewer") === "true") {
-          setViewer(0);
-          return;
-        }
-        if (props.shouldAddViewer) {
-          setViewer(1);
-        } else {
-          setViewer(0);
-        }
+    if (lastKeyRef.current === key) {
+      return;
+    }
+    lastKeyRef.current = key;
+    const res = props.initial;
+    if (!res) {
+      if (localStorage?.getItem("noViewer") === "true") {
+        setViewer(0);
+        return;
       }
-      if (res) {
-        if (localStorage?.getItem("noViewer") === "true") {
-          setViewer(res);
-          return;
-        }
-        if (props.shouldAddViewer) {
-          setViewer(res + 1);
-        } else {
-          setViewer(res);
-        }
+      if (props.shouldAddViewer) {
+        setViewer(1);
+      } else {
+        setViewer(0);
       }
     }
-  }, []);
+    if (res) {
+      if (localStorage?.getItem("noViewer") === "true") {
+        setViewer(res);
+        return;
+      }
+      if (props.shouldAddViewer) {
+        setViewer(res + 1);
+      } else {
+        setViewer(res);
+      }
+    }
+  }, [key]);
 
   return <span>{viewer}</span>;
 }

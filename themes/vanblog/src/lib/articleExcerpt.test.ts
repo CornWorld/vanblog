@@ -40,3 +40,24 @@ test('articleOverviewMarkdown: 保留带反引号标签、括号 URL 与图片',
   const shortMd = 'hello [x](https://example.com)';
   assert.equal(articleOverviewMarkdown(shortMd), shortMd);
 });
+
+test('articleOverviewMarkdown: 代码围栏里的 <!-- more --> 不是分隔线', () => {
+  const content = '```html\n<!-- more -->\n```\n\n正文继续写下去，补满五十字符的预算范围。';
+  const excerpt = articleOverviewMarkdown(content);
+  assert.ok(excerpt.includes('```html'));
+  assert.ok(excerpt.includes('正文继续'));
+});
+
+test('articleOverviewMarkdown: 行内代码里的 <!-- more --> 不是分隔线且不切碎', () => {
+  const content = '`<!-- more -->` 是摘要分隔标记，后面的说明文字继续写下去补满五十字符的截断预算范围之外。';
+  const excerpt = articleOverviewMarkdown(content);
+  assert.ok(excerpt.includes('`<!-- more -->`'));
+  assert.ok(excerpt.includes('是摘要分隔标记'));
+});
+
+test('articleOverviewMarkdown: 截断边界不留半个代理对字符', () => {
+  const content = 'a'.repeat(49) + '\uD83D\uDE00' + '后面的文字继续补满到五十字符以外。';
+  const excerpt = articleOverviewMarkdown(content);
+  assert.ok(!/[\uD800-\uDBFF]$/.test(excerpt));
+  assert.ok(excerpt.endsWith('\uD83D\uDE00'));
+});
