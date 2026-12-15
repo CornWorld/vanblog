@@ -18,6 +18,7 @@
   - 调色盘选择器（`PalettePicker`）升级：`GET /api/palettes` 现从各调色盘 `tokens.css` 解析安全色板预览（`bg`/`surface`/`text`/`accent`）及 `description`，前端展示三色圆点预览、中文名称、亮/暗徽标、勾选态、描述提示及 Esc 关闭焦点回退。
   - 跟进上游 `3a94e2a0`（#595）：文章详情页新增题头图展示（`ArticleCover`），读取 `posts.meta` 的 `cover`/`image`/`ogImage`，锁定态自动隐藏。
   - 跟进上游 `4b4c28ad`（#410）：首页概览改用 `articleOverviewMarkdown` 切分，无 `<!-- more -->` 时按 50 字符预算截断并补全跨界行内链接/图片。
+  - 跟进上游行为修复（`bd28bd98`、`5a518473`）：首页摘要的 `<!-- more -->` 切分改为围栏/行内代码感知，代码示例里写下标记不再截断文章；截断边界不留半个代理对字符；阅读量组件 guard 键控化，换文章时计数不残留旧值；scroll 工具补 `duration=0` 守卫与 `AbortSignal` 支持。
   - 跟进上游 `14d38643`（#583）：通过 `theme.json` settings 开放友链页导语（`friendLinkIntro`）、申请友链说明（`friendLinkApplyContent`，支持 `{{siteName}}`/`{{description}}`/`{{url}}`/`{{logo}}` 占位符）与关于页标题（`aboutTitle`），留空保持原默认文案。
   - 补齐 `external` 评论提供方渲染：新增 `ExternalComments.astro` 并在文章页、关于页、友链页通过 Astro SSR 直出管理员配置的嵌入脚本/HTML（支持 Giscus / Utterances / Twikoo 等），同时在 `getPostCardLayoutProps` 中隔离 `artalk` 与 `external` 配置避免串扰。
 - 后台编辑器（`ByteMdEditor.astro`）：

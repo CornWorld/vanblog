@@ -24,7 +24,8 @@
 
 ### 主题（`themes/vanblog/src/vendor/`）
 
-（当前对齐至上游 `81b868f4`，无未搬主题项）
+（主题面整体对齐至上游 `81b868f4`；上游 v2.1+ 的结构性改版不整套跟，只挑行为修复，评估结论见文末「已评估」节）
+- [ ] 4bb71dc1：图片加载失败分场景兜底（上游 ResilientImage：头像→站点图标/姓名首字、封面→主题插图）。本仓 `ImageBox` 只有统一 errorImg 占位（`themes/vanblog/src/vendor/ImageBox.tsx` 的 onError），无按场景兜底。
 
 ### 后台与平台
 
@@ -58,9 +59,14 @@
 
 - **已覆盖**（本仓已有等价实现或结构性规避）：2a748fd5 6aedc2e6 1031d29f 0138d30d 2aa91dc1 31dd250d aa4d5301 1f89b7e9 34bcbcbe 96df12e5 14c45c41 6b6d3b22 70a4636b ceff6d7c 81b868f4 d34ee41b 6f190091 5bc9a682 1cd8ca49 8728af40 fe9f8ace b423c432 89446841（2026-12-14 实测 Shiki 内置 `asm`/`mipsasm`/`riscv` 双主题高亮，`armasm` 优雅降级 `plaintext`，已补 `app/test/markdown.test.mjs` 回归测试）
 - **已跟进**（2026-12-10，主题面跟进到 `81b868f4`）：3df99629 023f60f9 7f53a481 bd27b45c 39644137 72a9ff27 c6959ea6 30dd8a58 09fd3faa 34a53e92 42a5ea69 d9709ccf 0a467331 c15efc25 13ff92b2 d9087b3e 20912592 727034f8 3802b53f；2026-12-13/14 跟进 `3a94e2a0`（文章题头图 `ArticleCover`）、`4b4c28ad`（首页摘要 `articleOverviewMarkdown` 补全跨界行内链接）、`14d38643`（友链/关于页文案经 `theme.json` settings 可配置）、`2b08bd42`（手机端右侧悬浮目录抽屉 `TocDrawer`）、`36d00398`/`627890da`/`83e76931`（编辑器 Mermaid 预览隔离与残留测量节点清理）、`42234777`（窄屏编辑器常用格式工具行）、`d82d947c`（回车/粘贴自动补行尾双空格开关）
+- **已跟进**（2026-12-15，上游 `93782cfb..39bad44c` 中挑的行为修复）：`bd28bd98`（Viewer 计数 guard 由 hasInit 一次性改为 id+shouldAddViewer+initial 键控，在本仓 SSR initial 语义下适配）、`5a518473`（`articleExcerpt` 围栏/行内代码内的 `<!-- more -->` 不再误切、截断边界代理对守卫，`findExcerptDivider` 无依赖重写；`scroll.ts` duration=0 守卫 + AbortSignal）
 - **已评估（2026-12-13，上游 `81b868f4..93782cfb`，含 v1.0.0–v2.0.1）**：
   - 安全与缓存边界本仓已结构性覆盖：`#611/#613`（`article/unlock.go` 拒绝空密码与 private、`enrich.go` 匿名脱敏、`feed/visibility_test.go`）、`1be646aa`（`caddy` `/api/files/*` 已配 `CSP sandbox` + `nosniff`）、`v2.0.1` 缓存策略（`caddy/static_routes.go` 对 `/_astro/*` 走 `file_server` + `immutable` 缺文件直接 404，稳定静态走 `must-revalidate`）。
   - GEO & JSON Feed 已在 Go 侧落地：`vault/internal/feed/geo.go` 新增 `/llms.txt`、`/llms-full.txt`、`/feed.json`（JSON Feed v1.1）与 `/post/{slug}.md`（统一走 `article.FindPublicPosts` 防泄露）并纳入 Caddy `feedRootPaths` 与 `ReservedPaths`。
   - 其余上游 v1/v2 大改（SQLite/Drizzle、Vite+React 19 后台重写、Next.js 改动、11 套主题/12 款插件市场、WebMCP）与本仓 Go+PocketBase+Astro 架构分叉，按本仓路线图评估，不直接照搬。
+- **已评估（2026-12-15，上游 `93782cfb..39bad44c`，含 v2.1.0–v2.6.1 共 30 提交）**：
+  - 不适用（架构分叉）：OTA 签名热更新（`b0d27cd0`、`fce83d1b`）——上游原地换 dist 自重启，本仓镜像 tag 分发与回滚；内置 Agent/MCP/AI 连接（`c609f481`、`bb50f546`、`380931fe`、`0c836f6b`、`032e8388`、`fe916c10`）——上游后台 harness + 50 个 MCP 工具，本仓开发环境 pi bridge（`scripts/dev/agent-rpc-bridge.sh`）且后台在锁定区；Theme Engine v2 六套壳、Research Folio、hexo-bridge（`8a3a1837`、`a07ed7c9`）与主题/Studio 视觉整套改版（`05f2846a`、`153be7be`、`448d7fc3`、`119c2095`）——本仓主题契约与 theme host 路线不同，vendor-sync 的 replay/manual 组大面积结构性漂移，只挑行为修复不做整套对齐。
+  - 已覆盖：静态备份守卫（`c609f481` 的 `guardUploadStatic` 拦 `/static/backups`）——本仓备份走 admin API（`vault/internal/admin/backups.go` 的 `/api/vanblog/backups/*`），不在 Caddy 静态根下；SEO（`e0b8bd60`）——`/sitemap.xml` 与 llms 端点已有（`vault/internal/feed/`），SoftwareApplication JSON-LD 是上游营销站；深色代码块（`4d815dd9`）针对 tokyo-night/atom-one-dark 两套主题代码，本仓用 github-light/dark（`app/src/lib/markdown/config.ts`，锁定区）；媒体分页与 img 关键词搜索（`3e85a5ff`）是上游 admin 的参数名 bug，本仓无 keyword 参数面且后台在锁定区。
+  - 未跟的小项：`bd28bd98` 的 sticky sidebar cleanup（try/catch 包 destroy、`no-submenu` 类随复跑切换）——本仓 `NavBar.tsx` 的 destroy 无 try/catch、`AuthorCard`/`MarkdownTocBar` 未 destroy，低优先；`4bb71dc1` 其余（Markdown 面底色统一为纯视觉、站点时区日期本仓无 `siteDateFormatter` 对应物、移动端 Sakana 挂件避让本仓无此挂件）。
 - **不适用**（原版技术栈特有或功能不存在）：9e76a6d0 8743663c 5b5168fc 736311ad 6bbb7353 1e8e6b1a dee0cebc 43a13e73 d63aa163 41b44e32 adfa354c 235780ff f9e918f8 94fae32b bd5578b0 7230fe7b c1a3f9f4 f3df3699 1a327660 f38986eb 1fe039ca bb13bad2 6955dcf3 597b72bd b8414d9e e14e5413 80bb71cd 3143bac9 a6bd91d1
 - **没展开**（原版仓库的文档或内部代码）：35be3d76 e4a73ff0 ccd708ce 27978cd0
