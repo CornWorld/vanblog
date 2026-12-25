@@ -77,7 +77,9 @@ export function sharedAstroConfig({ themeName, themeSrcDir, mainAppSrcDir, theme
       provider: memoryCache(),
     },
     routeRules: {
-      '/posts/[id]': { maxAge: 300, swr: 60, tags: ['posts'] },
+      // 规范文章路由是 /post/[id](base/dreamcat 为 /post/[pathname],同段位同匹配)。
+      // 旧键 /posts/[id] 指到的是 301 兼容桩,规范文章页从未被缓存(自查修复)。
+      '/post/[id]': { maxAge: 300, swr: 60, tags: ['posts'] },
       '/': { maxAge: 300, swr: 60, tags: ['posts', 'home'] },
       '/archive': { maxAge: 600, swr: 120, tags: ['posts'] },
     },
