@@ -524,3 +524,27 @@ article hr {
     break-inside: avoid;
   }
 }
+
+/* ════════════════════════════════════════════════════════════════════════
+   Counter width reservation (上游 a9e9c8ba reader.css 的主题对应物)
+   阅读计数(Viewer SSR 直出 0,水合后真值)与评论数("..."/0 → Artalk stats
+   回填)各自异步解析,计数多一位就把 SubTitle 最后一项挤换行,文章头整体
+   跳动。预留最小宽度 + nowrap + 等宽数字,占位态与回填态共用同一预留。
+   本仓 vendored Viewer 输出 <span>{viewer}</span>,无上游的
+   data-article-viewer 钩子(禁改其 DOM),按结构选「计数项容器内的无类
+   span」:日期项无 span 子元素、分类项 span 在 <a> 里、时长项容器带
+   data-reading-stats 排除、评论项 span 有 .waline-comment-count。
+   ════════════════════════════════════════════════════════════════════════ */
+.post-card-sub-title {
+  font-variant-numeric: tabular-nums;
+}
+.post-card-sub-title > span:not([data-reading-stats]) > span:not([class]) {
+  min-inline-size: 4ch;
+  white-space: nowrap;
+  text-align: start;
+}
+.post-card-sub-title .waline-comment-count {
+  min-inline-size: 3ch;
+  white-space: nowrap;
+  text-align: start;
+}
