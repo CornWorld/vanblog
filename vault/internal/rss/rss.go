@@ -21,9 +21,33 @@ type FeedItem struct {
 	Link        string // Full URL to article
 	Description string // Excerpt or summary
 	PubDate     time.Time
+	Updated     time.Time // Article last-update time; zero value falls back to PubDate
 	Categories  []string
 	GUID        string // Unique identifier (usually the Link)
 	Author      string // Author email or name (optional)
+}
+
+// effectiveUpdated returns the time feeds expose per item: the article's
+// last-update time when set, otherwise the created time (PubDate).
+// Matches upstream semantics (2c55e4f2, issue #616).
+func effectiveUpdated(item FeedItem) time.Time {
+	if item.Updated.IsZero() {
+		return item.PubDate
+	}
+	return item.Updated
+}
+
+// latestUpdated returns the max effectiveUpdated across items, or the zero
+// time for an empty list. Feed-level updated/lastBuildDate uses this instead
+// of the first item's date so an edit to an older post still bumps freshness.
+func latestUpdated(items []FeedItem) time.Time {
+	var max time.Time
+	for _, item := range items {
+		if t := effectiveUpdated(item); max.IsZero() || t.After(max) {
+			max = t
+		}
+	}
+	return max
 }
 
 // GenerateRSS produces RSS 2.0 XML.
@@ -56,7 +80,7 @@ func GenerateRSS(feed Feed) ([]byte, error) {
 
 	items := make([]rssItem, len(feed.Items))
 	for i, item := range feed.Items {
-		pubDate := item.PubDate.Format(time.RFC1123Z)
+		pubDate := effectiveUpdated(item).Format(time.RFC1123Z)
 		items[i] = rssItem{
 			Title:       item.Title,
 			Link:        item.Link,
@@ -70,7 +94,7 @@ func GenerateRSS(feed Feed) ([]byte, error) {
 
 	lastBuild := time.Now().Format(time.RFC1123Z)
 	if len(feed.Items) > 0 {
-		lastBuild = feed.Items[0].PubDate.Format(time.RFC1123Z)
+		lastBuild = latestUpdated(feed.Items).Format(time.RFC1123Z)
 	}
 
 	doc := rssDoc{
@@ -140,7 +164,7 @@ func GenerateAtom(feed Feed) ([]byte, error) {
 			Title:      item.Title,
 			Link:       atomLink{Href: item.Link},
 			ID:         item.GUID,
-			Updated:    item.PubDate.Format(time.RFC3339),
+			Updated:    effectiveUpdated(item).Format(time.RFC3339),
 			Summary:    item.Description,
 			Categories: cats,
 			Author:     author,
@@ -149,7 +173,7 @@ func GenerateAtom(feed Feed) ([]byte, error) {
 
 	updated := time.Now().Format(time.RFC3339)
 	if len(feed.Items) > 0 {
-		updated = feed.Items[0].PubDate.Format(time.RFC3339)
+		updated = latestUpdated(feed.Items).Format(time.RFC3339)
 	}
 
 	doc := atomFeed{

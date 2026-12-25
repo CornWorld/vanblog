@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	_ "github.com/cornworld/vanblog/pb_migrations"
+	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase"
 	"github.com/pocketbase/pocketbase/core"
 )
@@ -289,5 +290,103 @@ func TestGenerateJSONFeedAndLLMs(t *testing.T) {
 	}
 	if rec.Code != 404 {
 		t.Errorf("non-.md status = %d, want 404", rec.Code)
+	}
+}
+
+// setPostDates pins created/updated to fixed timestamps for feed-semantics
+// assertions. created/updated are autodate fields: record.Set() is a no-op
+// there, so use SetRaw (the supported route, see pocketbase
+// core/field_autodate.go) — a value different from the stored one survives
+// the autodate intercept on save.
+func setPostDates(t *testing.T, app core.App, title string, fields map[string]string) {
+	t.Helper()
+	col, err := app.FindCollectionByNameOrId("posts")
+	if err != nil {
+		t.Fatalf("find posts collection: %v", err)
+	}
+	r, err := app.FindFirstRecordByFilter(col, "title = {:title}", dbx.Params{"title": title})
+	if err != nil {
+		t.Fatalf("find post %q: %v", title, err)
+	}
+	for k, v := range fields {
+		r.SetRaw(k, v)
+	}
+	if err := app.Save(r); err != nil {
+		t.Fatalf("save post %q: %v", title, err)
+	}
+}
+
+// clearPostUpdated nulls the updated column via raw SQL. pb fills updated on
+// create even though the field is OnUpdate-only, so this is the only way to
+// exercise the zero-updated fallback end to end.
+func clearPostUpdated(t *testing.T, app core.App, title string) {
+	t.Helper()
+	_, err := app.DB().NewQuery("UPDATE posts SET updated = '' WHERE title = {:t}").
+		Bind(dbx.Params{"t": title}).Execute()
+	if err != nil {
+		t.Fatalf("clear updated of %q: %v", title, err)
+	}
+}
+
+// TestFeedTimestampsFollowUpdated pins the feed time semantics from upstream
+// 2c55e4f2 / issue #616: item pubDate / Atom entry updated expose the article
+// updated time and fall back to created when unset; feed-level updated is the
+// max of item updateds. Covers: no updated, updated present, updated earlier
+// than created (reported as-is, no clamping), and the mixed-collection max.
+func TestFeedTimestampsFollowUpdated(t *testing.T) {
+	app := setupApp(t)
+	// Newest created, no updated -> item time falls back to created.
+	createPost(t, app, "NoUpdate")
+	setPostDates(t, app, "NoUpdate", map[string]string{"created": "2026-06-01 08:00:00.000Z"})
+	clearPostUpdated(t, app, "NoUpdate")
+	// Older created but a newer updated -> item and feed-level times take it.
+	createPost(t, app, "WithUpdate")
+	setPostDates(t, app, "WithUpdate", map[string]string{
+		"created": "2026-05-01 08:00:00.000Z",
+		"updated": "2027-01-01 00:00:00.000Z",
+	})
+	// Updated earlier than created -> reported as-is.
+	createPost(t, app, "EarlierUpdate")
+	setPostDates(t, app, "EarlierUpdate", map[string]string{
+		"created": "2026-04-01 08:00:00.000Z",
+		"updated": "2020-01-01 00:00:00.000Z",
+	})
+
+	rssData, err := GenerateRSS(app, 10)
+	if err != nil {
+		t.Fatalf("GenerateRSS: %v", err)
+	}
+	rssStr := string(rssData)
+	for _, want := range []string{
+		// NoUpdate: zero updated falls back to created.
+		"<pubDate>Mon, 01 Jun 2026 08:00:00 +0000</pubDate>",
+		// WithUpdate: updated wins over created.
+		"<pubDate>Fri, 01 Jan 2027 00:00:00 +0000</pubDate>",
+		// EarlierUpdate: updated earlier than created is reported as-is.
+		"<pubDate>Wed, 01 Jan 2020 00:00:00 +0000</pubDate>",
+		// Feed-level lastBuildDate = max item updated (not items[0] created).
+		"<lastBuildDate>Fri, 01 Jan 2027 00:00:00 +0000</lastBuildDate>",
+	} {
+		if !strings.Contains(rssStr, want) {
+			t.Errorf("RSS missing %q, got:\n%s", want, rssStr)
+		}
+	}
+
+	atomData, err := GenerateAtom(app, 10)
+	if err != nil {
+		t.Fatalf("GenerateAtom: %v", err)
+	}
+	atomStr := string(atomData)
+	for _, want := range []string{
+		"<updated>2026-06-01T08:00:00Z</updated>", // NoUpdate fallback
+		"<updated>2020-01-01T00:00:00Z</updated>", // EarlierUpdate as-is
+	} {
+		if !strings.Contains(atomStr, want) {
+			t.Errorf("Atom missing %q, got:\n%s", want, atomStr)
+		}
+	}
+	// WithUpdate's updated appears twice: feed-level + its own entry.
+	if got := strings.Count(atomStr, "<updated>2027-01-01T00:00:00Z</updated>"); got != 2 {
+		t.Errorf("Atom updated count for max item = %d, want 2 (feed + entry), got:\n%s", got, atomStr)
 	}
 }
