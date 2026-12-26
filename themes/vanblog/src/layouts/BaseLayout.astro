@@ -14,6 +14,7 @@ import Footer from '../components/Footer.astro';
 import NavChrome from '../vendor/NavChrome';
 import CommentCountFiller from '../vendor/CommentCountFiller';
 import { getPostCardLayoutProps } from '../lib/layoutProps';
+import { inlineStyle } from '../lib/inlineStyle';
 import BackToTopIsland from '../vendor/BackToTop';
 import ImageZoom from '../vendor/ImageZoom';
 import ToastProviderIsland from '../vendor/ToastProvider';
@@ -208,7 +209,7 @@ const paletteTypeMap = buildPaletteTypeMap(palettes.data ?? []);
 <!-- Custom head / CSS / Script（原版 CustomLayout，站点后台自定义注入；
          script 放 head 对齐原版 beforeInteractive 语义） -->
     {site?.customHead && <Fragment set:html={site.customHead} />}
-    {site?.customCss && <style is:inline set:html={site.customCss} />}
+    {site?.customCss && <style is:inline set:html={inlineStyle(site.customCss)} />}
     {site?.customScript && <script is:inline set:html={site.customScript} />}
   </head>
   <!-- 页面骨架说明(供上游 diff 对照):
