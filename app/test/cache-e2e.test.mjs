@@ -1,24 +1,28 @@
-// End-to-end regression test for Astro 6 experimental.cache + revalidate.ts.
+// End-to-end regression test for Astro cache + revalidate.ts + outage resilience.
 //
-// Public-page caching and /api/revalidate now live in the THEMES (admin was
-// extracted into its own standalone SSR app in app/, served via the theme host).
-// This test builds the `base` theme and exercises its cache lifecycle via plain
-// HTTP. No pb backend required — base/index and base/archive tolerate fetch
-// failures and still render, which is enough to verify the cache layer.
+// Public-page caching and /api/revalidate live in the THEMES (admin is its own
+// standalone SSR app in app/, served via the theme host). This test builds the
+// `base` theme, fronts it with an in-process mock PocketBase HTTP server (so
+// healthy vs outage paths are both deterministic), and exercises the full cache
+// lifecycle via plain HTTP.
 //
 // Run: node --test app/test/cache-e2e.test.mjs
 // (the test builds themes/base itself)
 //
 // What this guards against:
-// - Astro 6 cache provider not configured → X-Astro-Cache header missing
+// - Astro cache provider not configured → X-Astro-Cache header missing
 // - revalidate.ts silently no-op'ing (cache.invalidate broken / not called)
 // - External requests (X-Forwarded-For) bypassing the internal-only guard
 // - Empty body or missing fields returning wrong status
 // - Control-plane paths (/admin) never being cached
+// - 404 article pages never entering memoryCache (LRU DoS / admin preview block)
+// - PB outage degraded shells (/ and /archive) never entering memoryCache (no
+//   5-minute empty shell lingering after PB recovers)
 
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -28,6 +32,91 @@ const THEME_DIR = join(REPO_ROOT, "themes", "base");
 const HOST = "127.0.0.1";
 const PORT = 4399; // avoid clashing with dev :4321
 const BASE = `http://${HOST}:${PORT}`;
+
+const MOCK_SITE = {
+  id: "site1",
+  siteName: "Mock Vanblog",
+  siteDesc: "cache e2e",
+  activeTheme: "base",
+  displayOptions: {},
+  updated: "2026-12-26 10:00:00.000Z",
+};
+
+const MOCK_POST = {
+  id: "post1",
+  title: "Hello Cache",
+  content: "# Hello Cache\n\nCached body.",
+  status: "published",
+  deleted: false,
+  private: false,
+  hasPassword: false,
+  created: "2026-12-26 10:00:00.000Z",
+  updated: "",
+};
+
+function startMockPB() {
+  let down = false;
+  const server = createServer((req, res) => {
+    const url = new URL(req.url || "/", "http://127.0.0.1");
+    res.setHeader("Content-Type", "application/json");
+    if (down) {
+      res.statusCode = 503;
+      res.end(JSON.stringify({ code: 503, message: "mock pb outage" }));
+      return;
+    }
+    if (url.pathname === "/api/collections/site/records") {
+      res.end(JSON.stringify({ page: 1, perPage: 1, totalItems: 1, totalPages: 1, items: [MOCK_SITE] }));
+      return;
+    }
+    if (url.pathname === "/api/collections/posts/records") {
+      const filter = url.searchParams.get("filter") || "";
+      if (filter.includes("pathname=") && !filter.includes("hello-cache")) {
+        res.end(JSON.stringify({ page: 1, perPage: 10, totalItems: 0, totalPages: 0, items: [] }));
+        return;
+      }
+      res.end(JSON.stringify({ page: 1, perPage: 10, totalItems: 1, totalPages: 1, items: [MOCK_POST] }));
+      return;
+    }
+    if (url.pathname === `/api/collections/posts/records/${MOCK_POST.id}`) {
+      res.end(JSON.stringify(MOCK_POST));
+      return;
+    }
+    if (url.pathname === "/api/palettes") {
+      res.end(JSON.stringify({ palettes: [] }));
+      return;
+    }
+    if (url.pathname === "/api/vanblog/packs/frontend") {
+      res.end(JSON.stringify({ packs: [], contributions: [] }));
+      return;
+    }
+    if (url.pathname.startsWith("/api/vanblog/theme-settings/")) {
+      res.end(JSON.stringify({ values: {} }));
+      return;
+    }
+    if (url.pathname === "/api/vanblog/setup/status") {
+      res.end(JSON.stringify({ bootstrap: false }));
+      return;
+    }
+    res.statusCode = 404;
+    res.end(JSON.stringify({ code: 404, message: "not found" }));
+  });
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, HOST, () => {
+      const addr = server.address();
+      const port = typeof addr === "object" && addr ? addr.port : 0;
+      resolve({
+        url: `http://${HOST}:${port}`,
+        setDown(v) {
+          down = v;
+        },
+        close() {
+          return new Promise((r) => server.close(() => r()));
+        },
+      });
+    });
+  });
+}
 
 // Build the base theme. Admin no longer compiles into themes, so this is the
 // standalone public site the cache rules apply to.
@@ -78,15 +167,24 @@ async function revalidate(body) {
 
 describe("astro cache e2e (base theme)", { timeout: 120000 }, () => {
   let server;
+  let mockPB;
 
   before(async () => {
+    mockPB = await startMockPB();
     buildTheme();
     server = spawn(
       "node",
       [join(THEME_DIR, "dist", "server", "entry.mjs")],
       {
         cwd: THEME_DIR,
-        env: { ...process.env, HOST, PORT, THEME_HOST: HOST, THEME_PORT: String(PORT) },
+        env: {
+          ...process.env,
+          HOST,
+          PORT,
+          THEME_HOST: HOST,
+          THEME_PORT: String(PORT),
+          PB_URL: mockPB.url,
+        },
         stdio: ["ignore", "pipe", "pipe"],
       }
     );
@@ -100,6 +198,9 @@ describe("astro cache e2e (base theme)", { timeout: 120000 }, () => {
     if (server) {
       server.kill("SIGTERM");
       await new Promise((r) => setTimeout(r, 300));
+    }
+    if (mockPB) {
+      await mockPB.close();
     }
   });
 
@@ -198,12 +299,69 @@ describe("astro cache e2e (base theme)", { timeout: 120000 }, () => {
   });
 
   it("redirect stub /post/[pathname] is not matched by base routeRules", async () => {
-    const r = await fetch(BASE + "/post/nonexistent-stub", { redirect: "manual" });
-    assert.equal(r.status, 404);
+    const miss = await fetch(BASE + "/post/nonexistent-stub", { redirect: "manual" });
+    assert.equal(miss.status, 404);
     assert.equal(
-      r.headers.get("x-astro-cache"),
+      miss.headers.get("x-astro-cache"),
       null,
-      `/post/[pathname] stub should not be cached by base routeRules, got: ${r.headers.get("x-astro-cache")}`
+      `/post/[pathname] 404 stub should not be cached by base routeRules, got: ${miss.headers.get("x-astro-cache")}`
     );
+
+    const redir = await fetch(BASE + "/post/hello-cache", { redirect: "manual" });
+    assert.equal(redir.status, 301);
+    assert.equal(redir.headers.get("location"), `/posts/${MOCK_POST.id}`);
+    assert.equal(
+      redir.headers.get("x-astro-cache"),
+      null,
+      `/post/[pathname] 301 redirect stub should not be cached by base routeRules, got: ${redir.headers.get("x-astro-cache")}`
+    );
+  });
+
+  it("caches published article /posts/[id] and invalidates by posts tag", async () => {
+    await revalidate({ tags: ["posts"] });
+    const r1 = await fetch(BASE + `/posts/${MOCK_POST.id}`);
+    assert.equal(r1.status, 200);
+    assert.equal(r1.headers.get("x-astro-cache"), "MISS");
+    assert.match(await r1.text(), /Hello Cache/);
+
+    const r2 = await fetch(BASE + `/posts/${MOCK_POST.id}`);
+    assert.equal(r2.status, 200);
+    assert.equal(r2.headers.get("x-astro-cache"), "HIT");
+
+    await revalidate({ tags: ["posts"] });
+    const r3 = await fetch(BASE + `/posts/${MOCK_POST.id}`);
+    assert.equal(r3.status, 200);
+    assert.equal(r3.headers.get("x-astro-cache"), "MISS");
+  });
+
+  it("PB outage degraded shells on / and /archive are never cached", async () => {
+    await revalidate({ tags: ["posts", "home"] });
+    mockPB.setDown(true);
+    try {
+      for (const path of ["/", "/archive"]) {
+        const degraded = await fetch(BASE + path);
+        assert.equal(degraded.status, 200, `${path} should degrade gracefully to 200`);
+        assert.equal(
+          degraded.headers.get("x-astro-cache"),
+          null,
+          `${path} degraded shell during PB outage must not be cached, got: ${degraded.headers.get("x-astro-cache")}`
+        );
+      }
+    } finally {
+      mockPB.setDown(false);
+    }
+
+    // Immediately after PB recovers, both pages must render fresh posts (not a
+    // stale 5-minute empty shell) and resume normal MISS → HIT caching.
+    for (const path of ["/", "/archive"]) {
+      const recovered = await fetch(BASE + path);
+      assert.equal(recovered.status, 200);
+      assert.equal(recovered.headers.get("x-astro-cache"), "MISS", `${path} should be fresh MISS after recovery`);
+      assert.match(await recovered.text(), /Hello Cache/, `${path} must show real posts immediately after PB recovers`);
+
+      const hit = await fetch(BASE + path);
+      assert.equal(hit.status, 200);
+      assert.equal(hit.headers.get("x-astro-cache"), "HIT");
+    }
   });
 });

@@ -1,14 +1,19 @@
 ---
 // base 主题 · 首页: 验证后端列表能力。
 import BaseLayout from '@vanblog/base/layouts/BaseLayout.astro';
-import { getPage } from '@vanblog/sdk';
+import { getPage, isAuthenticated } from '@vanblog/sdk';
 const pb = Astro.locals.pb;
 const page = getPage(Astro.url.searchParams);
+const site = await Astro.locals.getSite();
 const result = await pb.vanblog.posts.listPublished(page, 10).catch(() => null);
+if (isAuthenticated(pb) || !result || !site) {
+  // PB 软失败空壳与登录态页面不入缓存，避免 PB 恢复后仍回放 5 分钟空壳。
+  Astro.cache.set(false);
+}
 const posts = result?.items ?? [];
 const totalPages = result?.totalPages ?? 1;
 ---
-<BaseLayout title="首页" path="/">
+<BaseLayout title="首页" path="/" site={site ?? undefined}>
   <h1>文章列表</h1>
   {posts.length === 0 ? (
     <p>暂无文章。</p>
