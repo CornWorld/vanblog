@@ -13,6 +13,7 @@
 
 
 - [ ] **文档站部署没自动化。** 站点在 `docs.vanblog.corn.im`（Pages 项目 `vanblog-docs`，Direct Upload，没连 Git）。现在每次改文档要手动 `wrangler pages deploy`，想自动化就给 `docs.yml` 加一个带 `CLOUDFLARE_API_TOKEN` 的部署步骤。
+- [ ] **pb 宕机窗口的空壳页会被主题 memoryCache 缓存 5 分钟。** routeRules 缓存（`/`、`/post/[id]`、`/archive`）的键只看 URL，pb fetch 软失败时主题仍渲染 200 空壳（`getSite failed, returning cached/default`），这些壳会被当正常响应入缓存；pb 恢复后匿名访客最长还要吃满 maxAge+swr（2026-12-26 本地 prod 实测）。修法方向：pb 数据请求失败时 `Astro.cache.set(false)` 或让壳页带 no-store。2026-12-26 记。
 - [ ] **PocketBase 生成的 `types.d.ts` 自带 3 处类型错误。** `make -C vault pbtypes` 之后对这个文件跑 `tsc`（关掉 `skipLibCheck`）可以复现：第 1400 行缺 `declare`、`rootFS` 和 `fieldWithType` 两个接口继承不兼容。给 `pb_hooks` 配类型检查时要开 `skipLibCheck`。2026-12-11 复核仍是同样 3 处；生成器（`vault/cmd/pbtypes`）是逐字节拷贝 PB 内嵌文件，打补丁会与 PB 运行时自写版本分叉，暂不改生成器。
 - [ ] **ARM 镜像只在 Docker Desktop（Apple Silicon）上验证过。** 构建、旅程、Artalk 链路都跑通了；别的 ARM 机器没试。
 - [ ] **oci-sg-1 上的 `vanblog:dev` 镜像是旧的。** 2026-12-11 复核：镜像还在（`e11a8ececde0`），构建于 2026-08-30（无 revision 标签），同机 `prod-latest` 是 2026-10-14 的 v1.0.0。需要时在该机重建。
