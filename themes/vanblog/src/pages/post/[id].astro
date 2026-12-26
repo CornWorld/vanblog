@@ -64,6 +64,11 @@ try {
   if (raw) {
     data = raw;
     if (raw.hasPassword || raw.password) {
+      // 锁定文章的 SSR 按 cookie 分叉(解锁 cookie/登录态→全文,否则解锁卡),
+      // 而 routeRules 的 memoryCache 键只有 URL——缓存会把解锁用户的全文页
+      // 回放给匿名访客,匿名先入缓存也会把锁定卡回放给解锁用户(2026-12-26
+      // prod 双向实测)。锁定文章一律不进缓存,与 about 页 set(false) 同款。
+      Astro.cache.set(false);
       if (isAuthenticated(pb)) {
         unlockedMarkdown = raw.content || '';
         const content = normalizeMathDelimiters(unlockedMarkdown);
