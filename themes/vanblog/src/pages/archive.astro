@@ -15,7 +15,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import AuthorCard from '../components/AuthorCard.astro';
 import TimeLineItem from '../vendor/TimeLineItem';
 import ErrorState from '../components/ErrorState.astro';
-import { safe } from '@vanblog/sdk';
+import { isAuthenticated, safe } from '@vanblog/sdk';
 import type { Post } from '@vanblog/sdk';
 import { getAuthorCardProps } from '../lib/viewModel';
 const pb = Astro.locals.pb;
@@ -30,6 +30,10 @@ const totalChars = posts.reduce((sum: number, p: Post) => sum + (p.content?.leng
 
 // AuthorCard 侧栏 view model（归档非原版页面，但与其他内容页保持一致）。
 const site = await Astro.locals.getSite();
+if (isAuthenticated(pb) || error || !site) {
+  // PB 不可达/软失败降级空壳与登录态页面不入 10 分钟 memoryCache。
+  Astro.cache.set(false);
+}
 const authorCard = await getAuthorCardProps(pb, site);
 
 // Group by year

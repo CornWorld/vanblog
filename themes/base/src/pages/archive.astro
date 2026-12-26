@@ -1,9 +1,15 @@
 ---
 // base 主题 · 归档: 按年份分组列出文章。
 import BaseLayout from '@vanblog/base/layouts/BaseLayout.astro';
+import { isAuthenticated } from '@vanblog/sdk';
 import type { Post } from '@vanblog/sdk';
 const pb = Astro.locals.pb;
+const site = await Astro.locals.getSite();
 const result = await pb.vanblog.posts.listPublished(1, 500, { sort: '-created' }).catch(() => null);
+if (isAuthenticated(pb) || !result || !site) {
+  // PB 软失败空壳与登录态页面不入缓存，避免 PB 恢复后仍回放 10 分钟空壳。
+  Astro.cache.set(false);
+}
 const posts = result?.items ?? [];
 const byYear: Record<number, Post[]> = {};
 for (const post of posts) {
@@ -13,7 +19,7 @@ for (const post of posts) {
 }
 const years = Object.keys(byYear).map(Number).sort((a, b) => b - a);
 ---
-<BaseLayout title="归档" path="/archive">
+<BaseLayout title="归档" path="/archive" site={site ?? undefined}>
   <h1>归档</h1>
   {years.length === 0 ? (
     <p>暂无文章。</p>
