@@ -7,11 +7,11 @@
 
 ## [Unreleased]
 
-- feed 时间语义（`vault/internal/rss`，跟进上游 `2c55e4f2`/#616）：RSS `pubDate` 与 Atom entry `updated` 暴露文章 `updated` 时间（零值回退 `created`，编辑过的文章在订阅端可见更新信号），feed 级 `updated` 取各条最大值；sitemap 不变（本就 lastmod=updated）。
+- feed 时间语义（`vault/internal/rss`，对齐上游 `rss.provider.ts` 的 `updatedAt || createdAt`）：RSS `pubDate` 与 Atom entry `updated` 暴露文章 `updated` 时间（零值回退 `created`，编辑过的文章在订阅端可见更新信号），feed 级 `updated` 取各条最大值（全零回退当前时刻）；sitemap 不变（本就 lastmod=updated）。
 - 主题 `vanblog`：
   - 跟进上游 `444429a9`：站点自定义 CSS 注入转义（`inlineStyle` helper），堵 `</style><script>` 逃逸成存储型 XSS 的面（dreamcat 独立主题仓同步 `52eb28c`）。
   - 跟进上游 `a9e9c8ba`：阅读计数与评论数宽度预留（4ch/3ch + nowrap + `tabular-nums`），消除计数异步回填时标题行被挤换行的布局抖动。
-  - routeRules 文章页缓存键由 `/posts/[id]` 对齐为 `/post/[id]`（复数路径是 301 兼容桩，此前文章页从未命中 SWR 缓存）。
+  - routeRules 文章页缓存键按主题区分（`themes/shared-config.mjs` 新增 `postCacheRoute` 参数，默认 `/posts/[id]` 兼容 `base`/`dreamcat`/`theme-init`，`vanblog` 传规范路由 `/post/[id]` 避开 `/posts/[id]` 301 桩）；文章页对锁定、非公开、登录态与 404 响应显式 `Astro.cache.set(false)`，防止锁文缓存投毒与 404 刷爆 LRU（dreamcat 独立主题仓同步 `65b2bb4`）。
   - 站内搜索体验升级：Go 后端 `/api/vanblog/search` 新增标题优先排序与去 Markdown 符文级命中摘录（`summary`）；主题搜索卡片支持 `/` 快捷键聚焦、250ms 防抖、`AbortController` 过期请求取消、结果计数与安全 `<mark>` 关键词高亮。
   - 新增相关文章推荐区（`RelatedPosts.astro`）：基于共享标签与同分类打分推荐最多 4 篇公开文章，锁定态自动隐藏，由 `theme.json` `showRelatedPosts` 控制开关。
   - 阅读交互与打印样式打磨：`BackToTop` 升级为语义化 `<button>` 并带 SVG 环形阅读进度；代码块工具栏新增自动换行开关与长代码块（>28 行）自动折叠/展开（文章解锁后同步重挂）；点击标题永久链接自动复制带锚点 URL 并展示内联 `✓` 反馈；新增 `@media print` 干净打印样式。
