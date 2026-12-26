@@ -44,8 +44,9 @@ test('非结束标签边界的 < 不转义', () => {
 test('内嵌结束标签留在 style 元素内(上游 spec 第二例)', () => {
   const css = 'p::after{content:"</Style><script>bad()</script>"}/* </style\n> </STYLE/> */';
   const escaped = inlineStyle(css);
-  // 转义后页面上的 HTML 不再含任何真实的 </style 文本节点边界
-  assert.ok(!/<(?=\/style[\t\n\f\r />])/i.test(escaped.slice(escaped.indexOf('</styl'))), escaped);
+  // 转义后整串不再含任何真实的 </style 结束标签边界,嵌入 <style> 后仅余外层闭合标签
+  assert.ok(!/<(?=\/style[\t\n\f\r />])/i.test(escaped), escaped);
+  assert.equal(`<style>${escaped}</style>`.match(/<\/style/gi)?.length, 1);
   assert.ok(escaped.includes('\\3c /Style>'));
   assert.ok(escaped.includes('\\3c /style\n>'));
   assert.ok(escaped.includes('\\3c /STYLE/>'));
