@@ -316,9 +316,10 @@ func setPostDates(t *testing.T, app core.App, title string, fields map[string]st
 	}
 }
 
-// clearPostUpdated nulls the updated column via raw SQL. pb fills updated on
-// create even though the field is OnUpdate-only, so this is the only way to
-// exercise the zero-updated fallback end to end.
+// clearPostUpdated nulls the updated column via raw SQL. posts.updated is an
+// OnUpdate-only autodate field, so pb's create interception leaves it empty
+// until an update-path save runs; clearing here keeps the zero-updated state
+// deterministic regardless of any later re-save.
 func clearPostUpdated(t *testing.T, app core.App, title string) {
 	t.Helper()
 	_, err := app.DB().NewQuery("UPDATE posts SET updated = '' WHERE title = {:t}").

@@ -41,13 +41,13 @@ func effectiveUpdated(item FeedItem) time.Time {
 // time for an empty list. Feed-level updated/lastBuildDate uses this instead
 // of the first item's date so an edit to an older post still bumps freshness.
 func latestUpdated(items []FeedItem) time.Time {
-	var max time.Time
+	var latest time.Time
 	for _, item := range items {
-		if t := effectiveUpdated(item); max.IsZero() || t.After(max) {
-			max = t
+		if t := effectiveUpdated(item); latest.IsZero() || t.After(latest) {
+			latest = t
 		}
 	}
-	return max
+	return latest
 }
 
 // GenerateRSS produces RSS 2.0 XML.
