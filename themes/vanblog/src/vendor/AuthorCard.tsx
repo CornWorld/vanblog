@@ -1,18 +1,20 @@
-/* UPSTREAM: packages/website/components/AuthorCard/index.tsx@4b488500be8100b19772ec00d8315f343a6ac21e
- * SEAM: ThemeContext → html.dark 桥;next/link → <a> + withBase;SocialCard/ImageBox
- * 为本目录 vendor 版。上游 fix → apply patch。
+/* UPSTREAM: packages/website/components/AuthorCard/index.tsx@4bb71dc160dc87164648d155e5b2e1217a6c6acc
+ * SEAM: ThemeContext → html.dark 桥;next/link → <a> + withBase;SocialCard/
+ * ProfileImage/useStickySidebar 为本目录 vendor 版(对齐上游 4bb71dc1 + bd28bd98)。
+ * 上游 fix → apply patch。
  */
 import { withBase } from "../lib/base";
 import { useEffect, useMemo, useState } from "react";
-import Headroom from "headroom.js";
 import type { SocialItem } from "./seams/social";
 import SocialCard from "./SocialCard";
-import ImageBox from "./ImageBox";
+import { ProfileImage } from "./ResilientImage";
+import { useStickySidebar } from "./useStickySidebar";
 export interface AuthorCardProps {
   author: string;
   desc: string;
   logo: string;
   logoDark: string;
+  siteLogo?: string;
   postNum: number;
   catelogNum: number;
   tagNum: number;
@@ -45,33 +47,22 @@ export default function (props: { option: AuthorCardProps }) {
     }
     return props.option.logo;
   }, [theme, props]);
-  useEffect(() => {
-    const el = document.querySelector("#author-card");
-    if (el) {
-      const headroom = new Headroom(el, {
-        classes: {
-          initial: `side-bar${props.option.showSubMenu == "true" ? "" : " no-submenu"
-            }`,
-          pinned: "side-bar-pinned",
-          unpinned: "side-bar-unpinned",
-          top: "side-bar-top",
-          notTop: "side-bar-not-top",
-        },
-      });
-      headroom.init();
-    }
-  });
+  useStickySidebar("author-card", props.option.showSubMenu);
   return (
     <div id="author-card" className="sticky ">
       <div className="w-52 flex flex-col justify-center items-center bg-white pt-6  pb-4 card-shadow ml-2 dark:bg-dark dark:card-shadow-dark">
         <div className="px-10 flex flex-col justify-center items-center">
-          <ImageBox
-            alt="author logo"
-            className="rounded-full  dark:filter-dark"
+          <ProfileImage
+            name={props.option.author}
+            size={120}
+            className="rounded-full object-cover dark:filter-dark"
             src={logoUrl}
-            width={120}
-            height={120}
-            lazyLoad={false}
+            fallbackSrc={
+              logoUrl === props.option.logoDark && props.option.logo
+                ? props.option.logo
+                : props.option.siteLogo
+            }
+            zoom
           />
 
           <div className="mt-2 font-semibold text-gray-600 mb-2 dark:text-dark">

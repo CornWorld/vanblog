@@ -17,11 +17,11 @@
  * 滚动监听(throttle 100ms)/hash replaceState/800ms 平滑滚动/TOC 容器滚动条联动/
  * headroom 收放 — 上游原样。上游 fix → 对本文件 apply patch。
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import throttle from "lodash/throttle";
-import Headroom from "headroom.js";
 import { scrollTo } from "./scroll";
 import { headingDocTop, scrollElUntilSettled, scrollToNavHeading } from "./markdowntoc/scrollToHeading";
+import { useStickySidebar } from "./useStickySidebar";
 
 /** 与 src/lib/toc.ts TocItem 结构兼容;index 为文档顺序号(上游 NavItem.index 语义)。 */
 export interface NavItem {
@@ -246,25 +246,7 @@ export default function MarkdownTocBar(props: {
 
 /** 上游 Toc/index.tsx 原样(仅 content→items):sticky 卡片 + headroom 收放。 */
 export function TocCard(props: { items: Omit<NavItem, "index">[]; showSubMenu: "true" | "false" }) {
-  const { current } = useRef<{ hasInit: boolean }>({ hasInit: false });
-  useEffect(() => {
-    if (!current.hasInit) {
-      current.hasInit = true;
-      const el = document.querySelector("#toc-card");
-      if (el) {
-        const headroom = new Headroom(el as HTMLElement, {
-          classes: {
-            initial: `side-bar${props.showSubMenu == "true" ? "" : " no-submenu"}`,
-            pinned: "side-bar-pinned",
-            unpinned: "side-bar-unpinned",
-            top: "side-bar-top",
-            notTop: "side-bar-not-top",
-          },
-        });
-        headroom.init();
-      }
-    }
-  }, [current]);
+  useStickySidebar("toc-card", props.showSubMenu);
   return (
     <div className="sticky" id="toc-card">
       <div
