@@ -19,6 +19,7 @@ import (
 	"github.com/cornworld/vanblog/internal/site"
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/types"
 )
 
 func Seed(app core.App, postCount int) error {
@@ -335,8 +336,13 @@ func ensurePost(app core.App, title, content, categoryID string, tagIDs []string
 	if authorID != "" {
 		rec.Set("author", authorID)
 	}
-	rec.Set("created", now)
-	rec.Set("updated", now)
+	// created/updated 是 autodate 字段:record.Set() 走 noopSetter 会静默丢弃,
+	// 必须经 SetRaw + types.DateTime 写入(与 internal/migration/zip_import.go 同路径),
+	// 否则种子文章时间戳会全部坍缩为入库时刻。
+	if dt, err := types.ParseDateTime(now.UTC()); err == nil && !dt.IsZero() {
+		rec.SetRaw("created", dt)
+		rec.SetRaw("updated", dt)
+	}
 	rec.Set("deleted", false)
 	rec.Set("pathname", "/"+gofakeit.UrlSlug(rand.Intn(5)+2))
 	if err := app.Save(rec); err != nil {
