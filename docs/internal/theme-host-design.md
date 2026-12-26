@@ -283,7 +283,7 @@ if (pathname.startsWith('/themes/')) {
 
 所以 theme host 切主题不往 cache tag 里塞 theme name（原 §13.5 的「方案 F」不需要）。
 
-隔离的另一面（2026-12-09 实测）：Go 发的 `POST /api/revalidate` 经 host 只到达**当前**主题，切走的主题收不到失效，缓存里的页面留在那里直到过期（`/` 和 `/posts/[id]` 5 分钟，`/archive` 10 分钟）。在别的主题下把文章改成私密，5 分钟内切回来，旧主题照常列出它，缓存的详情页连全文一起发给匿名访客。
+隔离的另一面（2026-12-09 实测）：Go 发的 `POST /api/revalidate` 经 host 只到达**当前**主题，切走的主题收不到失效，缓存里的页面留在那里直到过期（`/` 与文章页 5 分钟，`/archive` 10 分钟；文章页缓存键由 `themes/shared-config.mjs` 的 `postCacheRoute` 按主题指定——`base`/`dreamcat`/`theme-init` 默认 `/posts/[id]`，`vanblog` 传 `/post/[id]` 以避开其 `/posts/[id]` 301 兼容桩；锁定/非公开/登录态与 404 文章响应由页面显式 `Astro.cache.set(false)` 排除）。在别的主题下把文章改成私密，5 分钟内切回来，旧主题照常列出它，缓存的详情页连全文一起发给匿名访客。
 
 所以切回一个在本进程里跑过的主题之前，`switchTheme` 先清它的页面缓存：host 用 `X-Vanblog-Theme` 头向自己的 `/api/revalidate` 发一次请求，`handleRequest` 按这个头把请求转给指定的主题。清完才切 `activeThemeName`，期间旧主题照常服务。清失败只记日志，主题照切（缓存自己会过期）。首次加载的主题缓存是空的，不清。`themes/shared-config.mjs` 的 `routeRules` 能打的 tag 都列在 `core.mjs` 的 `PAGE_CACHE_TAGS`，漏了会被 `lifecycle.test.mjs` 拦下。
 
