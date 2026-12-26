@@ -2,6 +2,7 @@ package feed
 
 import (
 	"encoding/json"
+	"encoding/xml"
 	"fmt"
 	"net/http/httptest"
 	"os"
@@ -329,11 +330,12 @@ func clearPostUpdated(t *testing.T, app core.App, title string) {
 	}
 }
 
-// TestFeedTimestampsFollowUpdated pins the feed time semantics from upstream
-// 2c55e4f2 / issue #616: item pubDate / Atom entry updated expose the article
-// updated time and fall back to created when unset; feed-level updated is the
-// max of item updateds. Covers: no updated, updated present, updated earlier
-// than created (reported as-is, no clamping), and the mixed-collection max.
+// TestFeedTimestampsFollowUpdated pins the feed time semantics aligned with
+// upstream rss.provider.ts (updatedAt || createdAt): item pubDate / Atom entry
+// updated expose the article updated time and fall back to created when unset;
+// feed-level updated is the max of item updateds. Covers: no updated, updated
+// present, updated earlier than created (reported as-is, no clamping), and the
+// mixed-collection max.
 func TestFeedTimestampsFollowUpdated(t *testing.T) {
 	app := setupApp(t)
 	// Newest created, no updated -> item time falls back to created.
@@ -357,19 +359,32 @@ func TestFeedTimestampsFollowUpdated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateRSS: %v", err)
 	}
-	rssStr := string(rssData)
-	for _, want := range []string{
-		// NoUpdate: zero updated falls back to created.
-		"<pubDate>Mon, 01 Jun 2026 08:00:00 +0000</pubDate>",
-		// WithUpdate: updated wins over created.
-		"<pubDate>Fri, 01 Jan 2027 00:00:00 +0000</pubDate>",
-		// EarlierUpdate: updated earlier than created is reported as-is.
-		"<pubDate>Wed, 01 Jan 2020 00:00:00 +0000</pubDate>",
-		// Feed-level lastBuildDate = max item updated (not items[0] created).
-		"<lastBuildDate>Fri, 01 Jan 2027 00:00:00 +0000</lastBuildDate>",
+	var rssDoc struct {
+		Channel struct {
+			LastBuildDate string `xml:"lastBuildDate"`
+			Items         []struct {
+				Title   string `xml:"title"`
+				PubDate string `xml:"pubDate"`
+			} `xml:"item"`
+		} `xml:"channel"`
+	}
+	if err := xml.Unmarshal(rssData, &rssDoc); err != nil {
+		t.Fatalf("unmarshal RSS: %v\n%s", err, rssData)
+	}
+	if want := "Fri, 01 Jan 2027 00:00:00 +0000"; rssDoc.Channel.LastBuildDate != want {
+		t.Errorf("RSS lastBuildDate = %q, want %q", rssDoc.Channel.LastBuildDate, want)
+	}
+	rssByTitle := make(map[string]string, len(rssDoc.Channel.Items))
+	for _, item := range rssDoc.Channel.Items {
+		rssByTitle[item.Title] = item.PubDate
+	}
+	for title, want := range map[string]string{
+		"NoUpdate":      "Mon, 01 Jun 2026 08:00:00 +0000", // zero updated falls back to created
+		"WithUpdate":    "Fri, 01 Jan 2027 00:00:00 +0000", // updated wins over created
+		"EarlierUpdate": "Wed, 01 Jan 2020 00:00:00 +0000", // updated earlier than created as-is
 	} {
-		if !strings.Contains(rssStr, want) {
-			t.Errorf("RSS missing %q, got:\n%s", want, rssStr)
+		if got := rssByTitle[title]; got != want {
+			t.Errorf("RSS item %q pubDate = %q, want %q", title, got, want)
 		}
 	}
 
@@ -377,17 +392,30 @@ func TestFeedTimestampsFollowUpdated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateAtom: %v", err)
 	}
-	atomStr := string(atomData)
-	for _, want := range []string{
-		"<updated>2026-06-01T08:00:00Z</updated>", // NoUpdate fallback
-		"<updated>2020-01-01T00:00:00Z</updated>", // EarlierUpdate as-is
-	} {
-		if !strings.Contains(atomStr, want) {
-			t.Errorf("Atom missing %q, got:\n%s", want, atomStr)
-		}
+	var atomDoc struct {
+		Updated string `xml:"updated"`
+		Entries []struct {
+			Title   string `xml:"title"`
+			Updated string `xml:"updated"`
+		} `xml:"entry"`
 	}
-	// WithUpdate's updated appears twice: feed-level + its own entry.
-	if got := strings.Count(atomStr, "<updated>2027-01-01T00:00:00Z</updated>"); got != 2 {
-		t.Errorf("Atom updated count for max item = %d, want 2 (feed + entry), got:\n%s", got, atomStr)
+	if err := xml.Unmarshal(atomData, &atomDoc); err != nil {
+		t.Fatalf("unmarshal Atom: %v\n%s", err, atomData)
+	}
+	if want := "2027-01-01T00:00:00Z"; atomDoc.Updated != want {
+		t.Errorf("Atom feed updated = %q, want %q", atomDoc.Updated, want)
+	}
+	atomByTitle := make(map[string]string, len(atomDoc.Entries))
+	for _, entry := range atomDoc.Entries {
+		atomByTitle[entry.Title] = entry.Updated
+	}
+	for title, want := range map[string]string{
+		"NoUpdate":      "2026-06-01T08:00:00Z", // zero updated falls back to created
+		"WithUpdate":    "2027-01-01T00:00:00Z", // updated wins over created
+		"EarlierUpdate": "2020-01-01T00:00:00Z", // updated earlier than created as-is
+	} {
+		if got := atomByTitle[title]; got != want {
+			t.Errorf("Atom entry %q updated = %q, want %q", title, got, want)
+		}
 	}
 }

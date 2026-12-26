@@ -31,8 +31,8 @@ func GenerateRSS(app core.App, limit int) ([]byte, error) {
 	items := make([]rss.FeedItem, len(posts))
 	for i, p := range posts {
 		path := cmp.Or(p.GetString("pathname"), "/posts/"+p.Id)
-		// Feed 时间语义(上游 2c55e4f2 / issue #616):条目时间暴露文章 updated,
-		// updated 缺省(零值)由 rss 层回退 created;PubDate 始终携带 created。
+		// Feed 时间语义(对齐上游 rss.provider.ts 的 updatedAt || createdAt):
+		// 条目时间暴露文章 updated,缺省(零值)由 rss 层回退 created;PubDate 始终携带 created。
 		items[i] = rss.FeedItem{
 			Title:       p.GetString("title"),
 			Link:        info.BaseURL + path,

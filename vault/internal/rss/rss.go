@@ -29,7 +29,7 @@ type FeedItem struct {
 
 // effectiveUpdated returns the time feeds expose per item: the article's
 // last-update time when set, otherwise the created time (PubDate).
-// Matches upstream semantics (2c55e4f2, issue #616).
+// Matches upstream rss.provider.ts (updatedAt || createdAt).
 func effectiveUpdated(item FeedItem) time.Time {
 	if item.Updated.IsZero() {
 		return item.PubDate
@@ -38,12 +38,13 @@ func effectiveUpdated(item FeedItem) time.Time {
 }
 
 // latestUpdated returns the max effectiveUpdated across items, or the zero
-// time for an empty list. Feed-level updated/lastBuildDate uses this instead
-// of the first item's date so an edit to an older post still bumps freshness.
+// time when no item carries a non-zero timestamp. Feed-level
+// updated/lastBuildDate uses this instead of the first item's date so an edit
+// to an older post still bumps freshness.
 func latestUpdated(items []FeedItem) time.Time {
 	var latest time.Time
 	for _, item := range items {
-		if t := effectiveUpdated(item); latest.IsZero() || t.After(latest) {
+		if t := effectiveUpdated(item); !t.IsZero() && (latest.IsZero() || t.After(latest)) {
 			latest = t
 		}
 	}
@@ -93,8 +94,8 @@ func GenerateRSS(feed Feed) ([]byte, error) {
 	}
 
 	lastBuild := time.Now().Format(time.RFC1123Z)
-	if len(feed.Items) > 0 {
-		lastBuild = latestUpdated(feed.Items).Format(time.RFC1123Z)
+	if latest := latestUpdated(feed.Items); !latest.IsZero() {
+		lastBuild = latest.Format(time.RFC1123Z)
 	}
 
 	doc := rssDoc{
@@ -172,8 +173,8 @@ func GenerateAtom(feed Feed) ([]byte, error) {
 	}
 
 	updated := time.Now().Format(time.RFC3339)
-	if len(feed.Items) > 0 {
-		updated = latestUpdated(feed.Items).Format(time.RFC3339)
+	if latest := latestUpdated(feed.Items); !latest.IsZero() {
+		updated = latest.Format(time.RFC3339)
 	}
 
 	doc := atomFeed{

@@ -196,3 +196,35 @@ func TestGenerateAtom_FeedUpdatedIsMaxUpdated(t *testing.T) {
 		t.Errorf("max updated should appear at feed level and on its entry, got: %s", xmlStr)
 	}
 }
+
+func TestGenerateFeeds_AllZeroTimestampsFallBackToNow(t *testing.T) {
+	feed := Feed{
+		Title: "Zero Dates",
+		Link:  "https://blog.example.com",
+		Items: []FeedItem{
+			{Title: "Undated", Link: "https://blog.example.com/posts/undated", GUID: "u1"},
+		},
+	}
+
+	rssData, err := GenerateRSS(feed)
+	if err != nil {
+		t.Fatalf("GenerateRSS: %v", err)
+	}
+	if strings.Contains(string(rssData), "<lastBuildDate>Mon, 01 Jan 0001") {
+		t.Errorf("RSS lastBuildDate should fall back to now when all item dates are zero, got: %s", string(rssData))
+	}
+
+	atomData, err := GenerateAtom(feed)
+	if err != nil {
+		t.Fatalf("GenerateAtom: %v", err)
+	}
+	var doc struct {
+		Updated string `xml:"updated"`
+	}
+	if err := xml.Unmarshal(atomData, &doc); err != nil {
+		t.Fatalf("unmarshal atom: %v", err)
+	}
+	if strings.HasPrefix(doc.Updated, "0001-") {
+		t.Errorf("Atom feed updated should fall back to now when all item dates are zero, got: %q", doc.Updated)
+	}
+}
