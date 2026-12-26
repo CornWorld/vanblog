@@ -106,7 +106,11 @@ export default function (props: {
       setHeadroom(headroom);
     }
     return () => {
-      headroom?.destroy();
+      try {
+        headroom?.destroy();
+      } catch {
+        // Ignore Headroom destroy errors if detached (upstream bd28bd98)
+      }
     };
   }, [headroom, setHeadroom]);
 
