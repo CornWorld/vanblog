@@ -33,6 +33,13 @@ import (
 
 const restartCooldown = 30 * time.Second
 
+// sigUSR1 is SIGUSR1 on Linux, where the supervised entrypoint lives. It is
+// spelled as a number because syscall.SIGUSR1 is not defined on windows, and
+// the windows build has to compile too. Windows has no PID 1 supervisor to
+// signal either, so if the endpoint is ever reached there (VANBLOG_ENTRYPOINT
+// is only set by the container entrypoint) os.Process.Signal just fails.
+const sigUSR1 = syscall.Signal(0x0a)
+
 // Manager wires system management routes (restart + metrics) onto the PB
 // serve mux. It owns the metrics collector goroutine.
 type Manager struct {
@@ -102,7 +109,7 @@ func (m *Manager) handleRestart(e *core.RequestEvent) error {
 		})
 	}
 
-	if err := supervisor.Signal(syscall.SIGUSR1); err != nil {
+	if err := supervisor.Signal(sigUSR1); err != nil {
 		slog.Error("[system] failed to send SIGUSR1 to supervisor", "err", err)
 		return e.JSON(http.StatusInternalServerError, map[string]string{
 			"message": "failed to send restart signal: " + err.Error(),
