@@ -2,8 +2,12 @@
 // base 主题 · 文章详情: 验证后端 Markdown 渲染能力。
 import BaseLayout from '@vanblog/base/layouts/BaseLayout.astro';
 import { renderMarkdown } from '@vanblog/base/lib/markdown/renderer';
+import { isAuthenticated } from '@vanblog/sdk';
 import type { Post } from '@vanblog/sdk';
 const pb = Astro.locals.pb;
+if (isAuthenticated(pb)) {
+  Astro.cache.set(false);
+}
 const { id } = Astro.params;
 if (!id) return Astro.redirect('/404');
 
@@ -19,7 +23,11 @@ try {
 }
 if (!post) {
   // 与 post/[pathname].astro 一致:取不到、未发布、私密一律 404,不留软 404。
+  // 显式禁缓存:避免 404 HTML 占满 memoryCache LRU、阻塞管理员预览或放大 PB 瞬断。
+  Astro.cache.set(false);
   Astro.response.status = 404;
+} else if (post.private || post.hasPassword || post.password) {
+  Astro.cache.set(false);
 }
 if (post) {
   try {

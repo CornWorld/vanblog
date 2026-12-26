@@ -50,9 +50,21 @@ export function resolveThemeName(themeJsonUrl) {
  * @param {import('astro').AstroIntegration[]} [opts.extraIntegrations] - Theme-owned
  *   Astro integrations appended after the shared ones (e.g. `react()` from
  *   `@astrojs/react` for themes that mount React islands).
+ * @param {string} [opts.postCacheRoute='/posts/[id]'] - Canonical article detail
+ *   route pattern to cache in `routeRules`. Defaults to `/posts/[id]` (matching
+ *   `base`, `dreamcat`, and `theme-init` scaffolds where `/post/[pathname]` is
+ *   a 301 redirect stub). Themes whose canonical article page lives at
+ *   `/post/[id]` (such as `vanblog`) pass `'/post/[id]'`.
  * @returns {import('astro').AstroUserConfig}
  */
-export function sharedAstroConfig({ themeName, themeSrcDir, mainAppSrcDir, themePackPage, extraIntegrations = [] }) {
+export function sharedAstroConfig({
+  themeName,
+  themeSrcDir,
+  mainAppSrcDir,
+  themePackPage,
+  extraIntegrations = [],
+  postCacheRoute = '/posts/[id]',
+}) {
   return defineConfig({
     output: 'server',
     // Page URLs are ROOT-relative (/timeline, /post/x) — the natural shape on
@@ -77,9 +89,11 @@ export function sharedAstroConfig({ themeName, themeSrcDir, mainAppSrcDir, theme
       provider: memoryCache(),
     },
     routeRules: {
-      // 规范文章路由是 /post/[id](base/dreamcat 为 /post/[pathname],同段位同匹配)。
-      // 旧键 /posts/[id] 指到的是 301 兼容桩,规范文章页从未被缓存(自查修复)。
-      '/post/[id]': { maxAge: 300, swr: 60, tags: ['posts'] },
+      // 各主题的文章正文路由不完全相同:base/dreamcat/theme-init 脚手架的正文页在
+      // /posts/[id](/post/[pathname] 是 301 跳转桩);vanblog 主题对齐原版正文页在
+      // /post/[id](/posts/[id] 是 301 兼容桩)。按 postCacheRoute 指定每套主题自身
+      // 的规范文章路由,避免误缓存 301 桩或让另一套主题失去缓存。
+      [postCacheRoute]: { maxAge: 300, swr: 60, tags: ['posts'] },
       '/': { maxAge: 300, swr: 60, tags: ['posts', 'home'] },
       '/archive': { maxAge: 600, swr: 120, tags: ['posts'] },
     },

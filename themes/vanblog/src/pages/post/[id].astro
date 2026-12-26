@@ -33,6 +33,11 @@ import { articlePath } from '../../lib/base';
 import { upstreamDom } from '../../lib/upstreamMarkdown';
 
 const pb = Astro.locals.pb;
+// 登录态页面(编辑按钮/私密文/草稿预览)不得进入共享 URL 缓存;显式退出缓存也避免
+// 依赖 middleware 的 Set-Cookie 副作用兜底与无意义跳过告警。
+if (isAuthenticated(pb)) {
+  Astro.cache.set(false);
+}
 const site = await Astro.locals.getSite();
 
 const { id } = Astro.params;
@@ -63,6 +68,10 @@ try {
   }
   if (raw) {
     data = raw;
+    if (raw.private || raw.status !== 'published' || raw.deleted) {
+      // 非公开文章纵深兜底:无论认证状态如何均不入缓存。
+      Astro.cache.set(false);
+    }
     if (raw.hasPassword || raw.password) {
       // 锁定文章的 SSR 按 cookie 分叉(解锁 cookie/登录态→全文,否则解锁卡),
       // 而 routeRules 的 memoryCache 键只有 URL——缓存会把解锁用户的全文页
@@ -109,7 +118,14 @@ try {
   // 读者甩到管理登录页(2026-10-05 线上实测,死链/手误 slug 全中招);
   // 404 文案已覆盖「被删除/未发布/无权限」三种可能,作者自行走 nav 的
   // 管理入口即可。
+  // Astro 7 memoryProvider 仅跳过 body===null 的 error reroute,带 HTML 正文的
+  // 404 会入 LRU 缓存(可被随机 URL 刷爆缓存、阻塞管理员预览私密/草稿文、并把
+  // PB 瞬断放大为 5 分钟 404),此处必须显式禁缓存。
+  Astro.cache.set(false);
   Astro.response.status = 404;
+}
+if (!data) {
+  Astro.cache.set(false);
 }
 // DOM 对齐层:按上游 bytemd 插件形态重排代码块/标题。
 // 平台不消毒:正文作者可信(见 theme-implementer-guide §6.5),渲染结果直出。
