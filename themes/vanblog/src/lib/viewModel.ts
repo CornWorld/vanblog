@@ -15,6 +15,7 @@ export interface AuthorCardProps {
   desc: string;
   logo: string;
   logoDark: string;
+  siteLogo?: string;
   postNum: number;
   categoryNum: number;
   tagNum: number;
@@ -43,6 +44,7 @@ export async function getAuthorCardProps(
     desc: site?.authDesc || site?.siteDesc || '',
     logo: site?.authorLogo || site?.siteLogo || '',
     logoDark: site?.authorLogoDark || site?.siteLogoDark || '',
+    siteLogo: site?.siteLogo || '',
     postNum: posts.data?.totalItems ?? 0,
     categoryNum: categories.data?.length ?? 0,
     tagNum: tags.data?.length ?? 0,

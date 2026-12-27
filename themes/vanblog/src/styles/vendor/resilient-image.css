@@ -1,0 +1,26 @@
+/* UPSTREAM: packages/website/styles/reader.css@4bb71dc160dc87164648d155e5b2e1217a6c6acc
+ * 分场景图片兜底样式:
+ * - 封面图加载失败后 <ResilientImage fallback={null}> 清空容器,.article-cover:empty 自动收起占位;
+ * - 头像/友链图降级为 .profile-initial 首字圆徽,颜色走平台语义 token(var(--border)/var(--text))
+ *   随明暗模式与调色盘自动翻转;放 @layer components 使 Tailwind 响应式宽高类可按需覆写。
+ */
+.article-cover:empty {
+  display: none;
+}
+
+@layer components {
+  .profile-initial {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: var(--profile-size, 40px);
+    height: var(--profile-size, 40px);
+    font-size: var(--profile-font-size, 16px);
+    background: var(--border);
+    color: var(--text);
+    font-weight: 600;
+    border-radius: 50%;
+    line-height: 1;
+    user-select: none;
+  }
+}

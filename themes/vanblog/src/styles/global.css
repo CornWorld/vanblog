@@ -11,6 +11,7 @@
 @import "./vendor/tip-card.css";
 @import "./vendor/scrollbar.css";
 @import "./vendor/loader.css";
+@import "./vendor/resilient-image.css";
 
 /* ── Builtin source files (app/src/) — Tailwind must scan these for utility classes.
    When a theme builds via @vanblog/base aliases, app/src/ lies outside the theme
