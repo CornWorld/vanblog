@@ -7,13 +7,11 @@
 ## 1. 安全与数据
 
 - [ ] **私有分类不生效（锁定）。** 分类的 private / password 只存在于 schema 和后台勾选框。文章的可见性规则只看文章自己的 `private` 字段，`vault/internal/article/unlock.go`、`visibility.go` 里没有分类这一维，私有分类下的公开文章照常可见。实现形态（规则里关联分类，还是写入时传播到文章）要先定。涉及 `vault/pb_migrations/`。2026-12-10 定向：继续锁定，只标状态。
-- [ ] **devseed 种子数据的时间戳从未种入。** `vault/internal/devseed/seed.go:338-339` 的 `rec.Set("created"/"updated", now)` 对 autodate 字段是静默 no-op（pb autodate 的 FindSetter 返回 noopSetter），种子文章 created/updated 实际是入库时刻。2026-12-26 上游审计顺带发现；feed 的零值回退（PR #19）兜住了表现，修正要走 `SetRaw` 并复验种子产物。
 
 ## 2. 发布与运维
 
 
 - [ ] **文档站部署没自动化。** 站点在 `docs.vanblog.corn.im`（Pages 项目 `vanblog-docs`，Direct Upload，没连 Git）。现在每次改文档要手动 `wrangler pages deploy`，想自动化就给 `docs.yml` 加一个带 `CLOUDFLARE_API_TOKEN` 的部署步骤。
-- [ ] **pb 宕机窗口的空壳页会被主题 memoryCache 缓存 5 分钟。** routeRules 列表页缓存（`/`、`/archive`）的键只看 URL，pb fetch 软失败时主题仍渲染 200 空壳（`getSite failed, returning cached/default`），这些壳会被当正常响应入缓存；pb 恢复后匿名访客最长还要吃满 maxAge+swr（2026-12-26 本地 prod 实测；文章页 404 已由 PR #20 经 `Astro.cache.set(false)` 排除）。修法方向：列表页 pb 数据请求失败时 `Astro.cache.set(false)` 或让壳页带 no-store（需同步调整依赖无 pb 渲染缓存的 `app/test/cache-e2e.test.mjs`）。2026-12-26 记。
 - [ ] **PocketBase 生成的 `types.d.ts` 自带 3 处类型错误。** `make -C vault pbtypes` 之后对这个文件跑 `tsc`（关掉 `skipLibCheck`）可以复现：第 1400 行缺 `declare`、`rootFS` 和 `fieldWithType` 两个接口继承不兼容。给 `pb_hooks` 配类型检查时要开 `skipLibCheck`。2026-12-11 复核仍是同样 3 处；生成器（`vault/cmd/pbtypes`）是逐字节拷贝 PB 内嵌文件，打补丁会与 PB 运行时自写版本分叉，暂不改生成器。
 - [ ] **ARM 镜像只在 Docker Desktop（Apple Silicon）上验证过。** 构建、旅程、Artalk 链路都跑通了；别的 ARM 机器没试。
 - [ ] **oci-sg-1 上的 `vanblog:dev` 镜像是旧的。** 2026-12-11 复核：镜像还在（`e11a8ececde0`），构建于 2026-08-30（无 revision 标签），同机 `prod-latest` 是 2026-10-14 的 v1.0.0。需要时在该机重建。
@@ -26,8 +24,7 @@
 
 ### 主题（`themes/vanblog/src/vendor/`）
 
-（主题面整体对齐至上游 `81b868f4`；上游 v2.1+ 的结构性改版不整套跟，只挑行为修复，评估结论见文末「已评估」节）
-- [ ] 4bb71dc1：图片加载失败分场景兜底（上游 ResilientImage：头像→站点图标/姓名首字、封面→主题插图）。本仓 `ImageBox` 只有统一 errorImg 占位（`themes/vanblog/src/vendor/ImageBox.tsx` 的 onError），无按场景兜底。
+（主题面整体对齐至上游 `81b868f4`；上游 v2.1+ 的结构性改版不整套跟，只挑行为修复，评估结论见文末「已评估」节；`4bb71dc1` 分场景图片兜底与 `bd28bd98` 侧栏 Headroom 清理已随 PR #22 落地）
 
 ### 后台与平台
 
@@ -70,7 +67,7 @@
 - **已评估（2026-12-15，上游 `93782cfb..39bad44c`，含 v2.1.0–v2.6.1 共 30 提交）**：
   - 不适用（架构分叉）：OTA 签名热更新（`b0d27cd0`、`fce83d1b`）——上游原地换 dist 自重启，本仓镜像 tag 分发与回滚；内置 Agent/MCP/AI 连接（`c609f481`、`bb50f546`、`380931fe`、`0c836f6b`、`032e8388`、`fe916c10`）——上游后台 harness + 50 个 MCP 工具，本仓开发环境 pi bridge（`scripts/dev/agent-rpc-bridge.sh`）且后台在锁定区；Theme Engine v2 六套壳、Research Folio、hexo-bridge（`8a3a1837`、`a07ed7c9`）与主题/Studio 视觉整套改版（`05f2846a`、`153be7be`、`448d7fc3`、`119c2095`）——本仓主题契约与 theme host 路线不同，vendor-sync 的 replay/manual 组大面积结构性漂移，只挑行为修复不做整套对齐。
   - 已覆盖：静态备份守卫（`c609f481` 的 `guardUploadStatic` 拦 `/static/backups`）——本仓备份走 admin API（`vault/internal/admin/backups.go` 的 `/api/vanblog/backups/*`），不在 Caddy 静态根下；SEO（`e0b8bd60`）——`/sitemap.xml` 与 llms 端点已有（`vault/internal/feed/`），SoftwareApplication JSON-LD 是上游营销站；深色代码块（`4d815dd9`）针对 tokyo-night/atom-one-dark 两套主题代码，本仓用 github-light/dark（`app/src/lib/markdown/config.ts`，锁定区）；媒体分页与 img 关键词搜索（`3e85a5ff`）是上游 admin 的参数名 bug，本仓无 keyword 参数面且后台在锁定区。
-  - 未跟的小项：`bd28bd98` 的 sticky sidebar cleanup（try/catch 包 destroy、`no-submenu` 类随复跑切换）——本仓 `NavBar.tsx` 的 destroy 无 try/catch、`AuthorCard`/`MarkdownTocBar` 未 destroy，低优先；`4bb71dc1` 其余（Markdown 面底色统一为纯视觉、站点时区日期本仓无 `siteDateFormatter` 对应物、移动端 Sakana 挂件避让本仓无此挂件）。
+  - 未跟的小项：`4bb71dc1` 其余（Markdown 面底色统一为纯视觉、站点时区日期本仓无 `siteDateFormatter` 对应物、移动端 Sakana 挂件避让本仓无此挂件）；`bd28bd98` 的 sticky sidebar cleanup 与 `4bb71dc1` 分场景图片兜底已于 2026-12-26 随 PR #22 补齐。
   - 代码 review 发现（2026-12-15，逐 hunk 审）：做得好的——OTA 清单 Ed25519 验签 + sha256 双检（`ota.crypto.ts`/`ota.provider.ts:356,588`）、Agent 写操作审批 TTL 15 分钟且只读工具白名单 fail-closed（`agent.harness.ts`/`mcp.provider.ts` 的 `MCP_READ_ONLY_TOOLS`）、AI 密钥响应掩码 + 按 baseUrl 隔离凭据（`ai.provider.ts:212,231`）、密码比较走 `timingSafeEqual`、JSON-LD 的 `<` 转义（本仓 `BaseLayout.astro:89` 的 `safeJsonLd` 已有同款）。上游残余问题：`guardUploadStatic` 的私目录正则只匹配规范化后的路径，对 `//`、`/./` 等变体与下游 send 归一化不一致的绕过面没测（`staticServe.spec.ts` 只覆盖规范路径，[INFERENCE] 未复现）；OTA 的 `validateTarEntries` 只查条目名不拒符号链接条目（靠签名门兜底）；`wrapUntrustedToolOutput` 未中和正文里的 `</tool_output>`；公开 CMS 导出端点不看 `headlessCmsMode` 开关、靠 private/hide 过滤（与上游 protected 定义对齐，本仓对应面是 `feed/geo.go` 且多一层 `password = ''` delta，无此问题）；外部 MCP 客户端无 SSRF 私网拦截（仅 admin 配置可达，低危）。
   - 代码 review 续审（2026-12-15）：演示站写保护可经直连 MCP 绕过——REST 控制器逐个查 `config.demo`，但 MCP 的 `executeTool`（`mcp.provider.ts` 的 create/update/delete/publish 等写工具）直调 provider、无 demo 检查，harness 层有拦（`agent.harness.ts:526,551`）而直连 `/api/mcp` 没有；演示账号 token 可达时可写。中危，仅影响上游演示部署。其余：`autoApprove` 是前端「修改时不再询问」开关、服务端按请求信任（设计如此，提示注入防护以开关关闭为前提）；DeepSeek 域名重试在 DNS lookup 层做（尾点 FQDN，不重发请求）且有 spec，`modelBase` 拒 URL 内嵌凭据，这是做对的；主题导入支持 admin 填 URL 拉包、无大小/私网限制（admin 边界内低危），builtin 主题不可覆盖的守卫在；admin 的 Agent Markdown 走 DOMPurify 默认配置 + target/rel，合格。
 - **已评估（2026-12-26，上游 `39bad44c..05b546f8`，v2.6.2–v2.11.1）**：

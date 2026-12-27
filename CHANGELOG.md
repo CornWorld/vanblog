@@ -7,11 +7,14 @@
 
 ## [Unreleased]
 
+- CI：`test-build.yml` 接入 `pull_request`（`main-go`）触发与并发取消，显式绑定 `github.sha` 标签且限定 `*-edge` 仅在 `push main-go` 更新（PR #26）。
+- `devseed`：`vault/internal/devseed/seed.go` 改用 `SetRaw + types.ParseDateTime` 写入历史 `created`/`updated` 时间戳，解决 PB autodate `noopSetter` 静默丢弃并补 `seed_test.go`（PR #23）。
 - feed 时间语义（`vault/internal/rss`，对齐上游 `rss.provider.ts` 的 `updatedAt || createdAt`）：RSS `pubDate` 与 Atom entry `updated` 暴露文章 `updated` 时间（零值回退 `created`，编辑过的文章在订阅端可见更新信号），feed 级 `updated` 取各条最大值（全零回退当前时刻）；sitemap 不变（本就 lastmod=updated）。
 - 主题 `vanblog`：
+  - 跟进上游 `4bb71dc1` 与 `bd28bd98`：新增 `ResilientImage`/`ProfileImage` 分场景图片兜底（封面裂图收起、头像/友链降级为语义 token 首字圆徽）；新增 `useStickySidebar` 修复 `AuthorCard` 重复绑监听与 `TocCard` 卸载未清理，`NavBar` 销毁补 `try/catch`（PR #22）。
   - 跟进上游 `444429a9`：站点自定义 CSS 注入转义（`inlineStyle` helper），堵 `</style><script>` 逃逸成存储型 XSS 的面（dreamcat 独立主题仓同步 `52eb28c`）。
   - 跟进上游 `a9e9c8ba`：阅读计数与评论数宽度预留（4ch/3ch + nowrap + `tabular-nums`），消除计数异步回填时标题行被挤换行的布局抖动。
-  - routeRules 文章页缓存键按主题区分（`themes/shared-config.mjs` 新增 `postCacheRoute` 参数，默认 `/posts/[id]` 兼容 `base`/`dreamcat`/`theme-init`，`vanblog` 传规范路由 `/post/[id]` 避开 `/posts/[id]` 301 桩）；文章页对锁定、非公开、登录态与 404 响应显式 `Astro.cache.set(false)`，防止锁文缓存投毒与 404 刷爆 LRU（dreamcat 独立主题仓同步 `65b2bb4`）。
+  - routeRules 文章页缓存键按主题区分（`themes/shared-config.mjs` 新增 `postCacheRoute` 参数，默认 `/posts/[id]` 兼容 `base`/`dreamcat`/`theme-init`，`vanblog` 传规范路由 `/post/[id]` 避开 `/posts/[id]` 301 桩）；文章页对锁定、非公开、登录态与 404 响应、列表页（`/`、`/archive`）对 PB 软失败空壳与登录态均显式 `Astro.cache.set(false)`（dreamcat 独立主题仓同步 `65b2bb4`/`a7a92a8`），`app/test/cache-e2e.test.mjs` 升级为内置 mock PB 的 10/10 回归套件。
   - 站内搜索体验升级：Go 后端 `/api/vanblog/search` 新增标题优先排序与去 Markdown 符文级命中摘录（`summary`）；主题搜索卡片支持 `/` 快捷键聚焦、250ms 防抖、`AbortController` 过期请求取消、结果计数与安全 `<mark>` 关键词高亮。
   - 新增相关文章推荐区（`RelatedPosts.astro`）：基于共享标签与同分类打分推荐最多 4 篇公开文章，锁定态自动隐藏，由 `theme.json` `showRelatedPosts` 控制开关。
   - 阅读交互与打印样式打磨：`BackToTop` 升级为语义化 `<button>` 并带 SVG 环形阅读进度；代码块工具栏新增自动换行开关与长代码块（>28 行）自动折叠/展开（文章解锁后同步重挂）；点击标题永久链接自动复制带锚点 URL 并展示内联 `✓` 反馈；新增 `@media print` 干净打印样式。

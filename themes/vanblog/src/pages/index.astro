@@ -15,7 +15,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import HomeArticleList from '../components/HomeArticleList.astro';
 import AuthorCard from '../components/AuthorCard.astro';
 import PageNav from '../vendor/PageNav';
-import { getPage } from '@vanblog/sdk';
+import { getPage, isAuthenticated } from '@vanblog/sdk';
 import { getAuthorCardProps } from '../lib/viewModel';
 import { loadHomeFeed } from '../lib/home';
 
@@ -29,6 +29,11 @@ const site = await Astro.locals.getSite();
 const feed = await loadHomeFeed(pb, page);
 const authorCard = await getAuthorCardProps(pb, site);
 const { loadError, posts, totalPages, overviews, keywords } = feed;
+// PB 不可达/软失败时的降级空壳或登录态页面不得入 memoryCache，避免恢复后
+// 匿名访客继续吃满 5 分钟空壳缓存。
+if (isAuthenticated(pb) || loadError || !site) {
+  Astro.cache.set(false);
+}
 
 // displayOptions(openArticleLinksInNewWindow);过期提醒仅文章详情页(原版语义)
 const displayOptions = site?.displayOptions;
