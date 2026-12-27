@@ -304,7 +304,7 @@ write_compose() {
     local tls_env=""
     [[ "$http_only" = "true" ]] && tls_env="      - VANBLOG_HTTP_ONLY=1"
 
-    mkdir -p "${VANBLOG_DATA_PATH}/packs" "${VANBLOG_DATA_PATH}/themes"
+    mkdir -p "${VANBLOG_DATA_PATH}/packs" "${VANBLOG_DATA_PATH}/themes" "${VANBLOG_DATA_PATH}/artalk"
 
     cat > "${VANBLOG_BASE_PATH}/docker-compose.yml" <<EOF
 # Vanblog 一键部署配置 — 由 vanblog.sh 自动生成
@@ -322,6 +322,7 @@ ${mgmt_block}
       - ${VANBLOG_DATA_PATH}/caddy_data:/data/caddy
       - ${VANBLOG_DATA_PATH}/packs:/var/lib/vanblog/packs
       - ${VANBLOG_DATA_PATH}/themes:/var/lib/vanblog/themes
+      - ${VANBLOG_DATA_PATH}/artalk:/data/artalk
     environment:
       - VANBLOG_EMAIL=${email}
       - VANBLOG_CADDY_LOG_LEVEL=${caddy_log_level}
@@ -426,8 +427,35 @@ config_compose() {
     gum_info "重启生效: ./vanblog.sh restart"
 }
 
-start_vanblog()   { gum_info "启动 Vanblog";   dc up -d && gum_ok "已启动"   || gum_err "启动失败"; before_show_menu; }
-stop_vanblog()    { gum_info "停止 Vanblog";   dc down && gum_ok "已停止"     || gum_err "停止失败"; before_show_menu; }
+stop_containers() {
+    dc down
+}
+
+start_vanblog() {
+    local no_menu="${1:-}" rc=0
+    gum_info "启动 Vanblog"
+    if dc up -d; then
+        gum_ok "已启动"
+    else
+        gum_err "启动失败"
+        rc=1
+    fi
+    [[ "$no_menu" != "0" ]] && before_show_menu
+    return $rc
+}
+
+stop_vanblog() {
+    local no_menu="${1:-}" rc=0
+    gum_info "停止 Vanblog"
+    if stop_containers; then
+        gum_ok "已停止"
+    else
+        gum_err "停止失败"
+        rc=1
+    fi
+    [[ "$no_menu" != "0" ]] && before_show_menu
+    return $rc
+}
 restart_vanblog() {
     local override="${VANBLOG_BASE_PATH}/docker-compose.maintenance.yml"
     if [[ -f "$override" ]]; then
@@ -507,23 +535,51 @@ show_log() {
 }
 
 backup_vanblog() {
+    local no_menu="${1:-}"
     gum_info "备份 Vanblog"
-    local name
+    local name tmp_name rc=0 archive_ok=1 up_ok=1
     name="vanblog-backup-$(date +%Y%m%d%H%M%S).tar.gz"
-    cd "$VANBLOG_BASE_PATH" || exit 1
-    if dc down >/dev/null 2>&1; then
-        gum_spin "压缩数据..." "tar czf $name data"
-        dc up -d >/dev/null 2>&1
-        gum_ok "备份成功: ${VANBLOG_BASE_PATH}/${name}（含 pb_data、caddy_data、packs）"
-    else
+    tmp_name=".${name}.tmp.$$"
+    cd "$VANBLOG_BASE_PATH" || return 1
+
+    if ! stop_containers >/dev/null 2>&1; then
         gum_err "停止服务失败,备份中止"
+        [[ "$no_menu" != "0" ]] && before_show_menu
+        return 1
     fi
-    before_show_menu
+
+    if gum_spin "压缩数据..." "tar czf '$tmp_name' data" && \
+       tar tzf "$tmp_name" >/dev/null 2>&1 && \
+       mv -f "$tmp_name" "$name"; then
+        archive_ok=0
+    else
+        rm -f "$tmp_name"
+        gum_err "数据归档失败"
+    fi
+
+    if dc up -d >/dev/null 2>&1; then
+        up_ok=0
+    else
+        gum_err "服务复启失败,请手动检查: ./vanblog.sh start"
+    fi
+
+    if [[ $archive_ok -eq 0 && $up_ok -eq 0 ]]; then
+        gum_ok "备份成功: ${VANBLOG_BASE_PATH}/${name}（含 pb_data、caddy_data、packs、themes、artalk）"
+    elif [[ $archive_ok -eq 0 && $up_ok -ne 0 ]]; then
+        gum_warn "归档已生成: ${VANBLOG_BASE_PATH}/${name},但服务复启失败"
+        rc=1
+    else
+        rc=1
+    fi
+
+    [[ "$no_menu" != "0" ]] && before_show_menu
+    return $rc
 }
 
 restore_vanblog() {
+    local no_menu="${1:-}"
     gum_info "恢复 Vanblog"
-    local path
+    local path staging old_backup rc=0
     path=$(gum_input "请输入备份文件路径(含文件名)")
     [[ -z "$path" ]] && { gum_err "路径为空"; return 1; }
     [[ ! -f "$path" ]] && { gum_err "文件不存在: $path"; return 1; }
@@ -531,9 +587,55 @@ restore_vanblog() {
     gum_warn "此操作将覆盖当前数据"
     gum_ask "确认恢复?" n || return 0
 
-    stop_vanblog 0
-    tar xzf "$path" -C "$VANBLOG_BASE_PATH"
+    if [[ -z "$VANBLOG_DATA_PATH" || "$VANBLOG_DATA_PATH" == "/" || "$VANBLOG_DATA_PATH" == "$VANBLOG_BASE_PATH" ]]; then
+        gum_err "拒绝恢复到无效的数据目录: ${VANBLOG_DATA_PATH:-<空>}"
+        return 1
+    fi
+
+    # 先在同文件系统临时目录校验并解压归档，确认有效且包含 data/ 后再停服替换，
+    # 防止损坏归档或中途失败破坏现有数据。
+    staging=$(mktemp -d "${VANBLOG_BASE_PATH}/.restore-tmp.XXXXXX") || {
+        gum_err "无法创建恢复临时目录"
+        return 1
+    }
+    if ! tar xzf "$path" -C "$staging" 2>/dev/null || [[ ! -d "${staging}/data" ]]; then
+        rm -rf "$staging"
+        gum_err "备份归档损坏或缺少 data/ 目录,恢复中止"
+        [[ "$no_menu" != "0" ]] && before_show_menu
+        return 1
+    fi
+
+    if ! stop_containers >/dev/null 2>&1; then
+        rm -rf "$staging"
+        gum_err "停止服务失败,恢复中止"
+        [[ "$no_menu" != "0" ]] && before_show_menu
+        return 1
+    fi
+
+    old_backup="${staging}/old-data"
+    if [[ -e "$VANBLOG_DATA_PATH" ]]; then
+        if ! mv "$VANBLOG_DATA_PATH" "$old_backup"; then
+            rm -rf "$staging"
+            gum_err "备份现有数据目录失败,恢复中止"
+            [[ "$no_menu" != "0" ]] && before_show_menu
+            return 1
+        fi
+    fi
+
+    if ! mv "${staging}/data" "$VANBLOG_DATA_PATH"; then
+        if [[ -e "$old_backup" ]]; then
+            mv "$old_backup" "$VANBLOG_DATA_PATH" 2>/dev/null || true
+        fi
+        rm -rf "$staging"
+        gum_err "替换数据目录失败,已尝试回滚"
+        [[ "$no_menu" != "0" ]] && before_show_menu
+        return 1
+    fi
+
+    rm -rf "$staging"
     gum_ok "恢复成功,请手动启动: ./vanblog.sh start"
+    [[ "$no_menu" != "0" ]] && before_show_menu
+    return $rc
 }
 
 # backup_vanblog 写出的备份文件;卸载时保留。
