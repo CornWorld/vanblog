@@ -15,4 +15,6 @@ export default sharedAstroConfig({
   mainAppSrcDir,
   themePackPage,
   extraIntegrations: [react()],
+  // vanblog 主题规范文章路由是 /post/[id](/posts/[id] 是 301 兼容桩)
+  postCacheRoute: '/post/[id]',
 });

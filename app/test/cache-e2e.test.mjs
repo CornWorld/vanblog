@@ -175,4 +175,35 @@ describe("astro cache e2e (base theme)", { timeout: 120000 }, () => {
       `admin path must not be cached, got X-Astro-Cache: ${cacheHeader}`
     );
   });
+
+  it("404 article responses are never stored in memoryCache", async () => {
+    // base theme's canonical article route is /posts/[id] (in routeRules).
+    // Without Astro.cache.set(false) on 404, Astro 7 memoryProvider caches
+    // HTML 404 responses — enabling LRU eviction DoS and blocking admin
+    // previews after an anonymous probe.
+    const r1 = await fetch(BASE + "/posts/nonexistent-cache-guard");
+    assert.equal(r1.status, 404);
+    assert.equal(
+      r1.headers.get("x-astro-cache"),
+      null,
+      `404 article page must not be cached, got X-Astro-Cache: ${r1.headers.get("x-astro-cache")}`
+    );
+    const r2 = await fetch(BASE + "/posts/nonexistent-cache-guard");
+    assert.equal(r2.status, 404);
+    assert.equal(
+      r2.headers.get("x-astro-cache"),
+      null,
+      `repeated 404 must not hit cache, got X-Astro-Cache: ${r2.headers.get("x-astro-cache")}`
+    );
+  });
+
+  it("redirect stub /post/[pathname] is not matched by base routeRules", async () => {
+    const r = await fetch(BASE + "/post/nonexistent-stub", { redirect: "manual" });
+    assert.equal(r.status, 404);
+    assert.equal(
+      r.headers.get("x-astro-cache"),
+      null,
+      `/post/[pathname] stub should not be cached by base routeRules, got: ${r.headers.get("x-astro-cache")}`
+    );
+  });
 });
