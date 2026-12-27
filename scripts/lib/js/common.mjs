@@ -4,9 +4,11 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 
 // Repo root: lib/js sits at scripts/lib/js/common.mjs, three levels below root.
-export const REPO_ROOT = resolve(new URL('../../..', import.meta.url).pathname);
+// fileURLToPath handles Windows drive letters and URL-encoded spaces safely (CORN-17 #73).
+export const REPO_ROOT = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 
 /**
  * Workspace root shared by all scripts, in both environments:

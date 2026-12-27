@@ -260,14 +260,32 @@ has_local_image() {
     [[ -n "$(docker images --format '{{.Repository}}:{{.Tag}}' "$1" 2>/dev/null | head -1)" ]]
 }
 
-# 远程是否有新镜像：比较 registry digest 与本地 digest。
+# 规范化镜像 digest 为 64 位小写 hex（去掉 repo@ 与 sha256: 前缀）。
+normalize_digest() {
+    local d="${1:-}"
+    d="${d##*@}"
+    d="${d#sha256:}"
+    d=$(printf '%s' "$d" | tr '[:upper:]' '[:lower:]')
+    if [[ "$d" =~ ^[a-f0-9]{64}$ ]]; then
+        printf '%s\n' "$d"
+    fi
+}
+
+# 远程是否有新镜像：比较 registry 顶层 digest 与本地 digest（均统一去掉 sha256: 前缀）。
 # registry 不可查（私有/断网/镜像源）→ 返回 1（保守：不误报，视为无更新）。
 has_image_update() {
-    local local_digest remote_digest
-    local_digest=$(docker images --digests --format '{{.Digest}}' "$1" 2>/dev/null | head -1)
-    remote_digest=$(docker manifest inspect "$1" >/dev/null 2>&1 && \
-        docker manifest inspect "$1" 2>/dev/null | tr ',' '\n' | grep '"digest"' | head -1 | \
-        sed -E 's/.*sha256:([a-f0-9]*).*/\1/')
+    local image="$1" local_raw local_digest remote_raw remote_digest
+    local_raw=$(docker images --digests --format '{{.Digest}}' "$image" 2>/dev/null | head -1)
+    local_digest=$(normalize_digest "$local_raw")
+
+    remote_raw=$(docker buildx imagetools inspect "$image" 2>/dev/null | \
+        awk '/^[[:space:]]*Digest:[[:space:]]*/ {print $2; exit}')
+    if [[ -z "$remote_raw" ]]; then
+        remote_raw=$(docker manifest inspect -v "$image" 2>/dev/null | \
+            grep -oE 'sha256:[a-fA-F0-9]{64}' | head -1)
+    fi
+    remote_digest=$(normalize_digest "$remote_raw")
+
     [[ -n "$remote_digest" && "$remote_digest" != "$local_digest" ]]
 }
 
@@ -298,11 +316,20 @@ dc() {
 write_compose() {
     local image="$1" email="$2" http_port="$3" https_port="$4" mgmt_port="$5" http_only="$6" caddy_log_level="${7:-warn}"
 
-    local mgmt_block=""
-    [[ -n "$mgmt_port" ]] && mgmt_block="      - \"${mgmt_port}:8080\""
+    local ports_block
+    ports_block="      - \"${http_port}:80\""
+    # CORN-17 #68: HTTP_ONLY 模式下由外置反代终止 TLS，不映射 443 避免端口冲突。
+    if [[ "$http_only" != "true" && -n "$https_port" ]]; then
+        ports_block="${ports_block}"$'\n'"      - \"${https_port}:443\""
+    fi
+    if [[ -n "$mgmt_port" ]]; then
+        ports_block="${ports_block}"$'\n'"      - \"${mgmt_port}:8080\""
+    fi
 
-    local tls_env=""
-    [[ "$http_only" = "true" ]] && tls_env="      - VANBLOG_HTTP_ONLY=1"
+    local env_extra=""
+    if [[ "$http_only" = "true" ]]; then
+        env_extra=$'\n'"      - VANBLOG_HTTP_ONLY=1"
+    fi
 
     mkdir -p "${VANBLOG_DATA_PATH}/packs" "${VANBLOG_DATA_PATH}/themes" "${VANBLOG_DATA_PATH}/artalk"
 
@@ -314,9 +341,7 @@ services:
     image: ${image}
     restart: unless-stopped
     ports:
-      - "${http_port}:80"
-      - "${https_port}:443"
-${mgmt_block}
+${ports_block}
     volumes:
       - ${VANBLOG_DATA_PATH}/pb_data:/pb_data
       - ${VANBLOG_DATA_PATH}/caddy_data:/data/caddy
@@ -327,8 +352,7 @@ ${mgmt_block}
       - VANBLOG_EMAIL=${email}
       - VANBLOG_CADDY_LOG_LEVEL=${caddy_log_level}
       - VANBLOG_PACKS_DIR=/var/lib/vanblog/packs
-      - VANBLOG_THEMES_DIR=/var/lib/vanblog/themes
-${tls_env}
+      - VANBLOG_THEMES_DIR=/var/lib/vanblog/themes${env_extra}
 
 volumes: {}
 EOF
@@ -402,14 +426,16 @@ config_compose() {
     http_port=$(gum_input "HTTP 端口" "80")
     http_port="${http_port:-80}"
 
-    local https_port
-    https_port=$(gum_input "HTTPS 端口" "443")
-    https_port="${https_port:-443}"
-
     local http_only="false"
     if gum_ask "启用 HTTP_ONLY 模式?(外置反代用户选 y,默认 N)" n; then
         http_only="true"
-        gum_info "HTTP_ONLY:外置反代将终止 TLS,容器内只跑 HTTP"
+        gum_info "HTTP_ONLY:外置反代将终止 TLS,容器内只跑 HTTP（跳过 443 端口映射）"
+    fi
+
+    local https_port=""
+    if [[ "$http_only" != "true" ]]; then
+        https_port=$(gum_input "HTTPS 端口" "443")
+        https_port="${https_port:-443}"
     fi
 
     local mgmt_port=""
@@ -671,8 +697,16 @@ uninstall_vanblog() {
     fi
     gum_ask "确认卸载?" n || return 0
 
-    dc down -v 2>/dev/null || true
-    remove_install_files || true
+    if [[ -f "${VANBLOG_BASE_PATH}/docker-compose.yml" ]]; then
+        if ! dc down -v; then
+            gum_err "停止并移除容器失败,卸载中止（数据未删除）"
+            return 1
+        fi
+    fi
+    if ! remove_install_files; then
+        gum_err "清理安装文件失败,卸载未完成"
+        return 1
+    fi
 
     # 目录空了才删:还剩备份或用户自己的文件就留着。
     if [[ -d "$VANBLOG_BASE_PATH" ]] && [[ -z "$(ls -A "$VANBLOG_BASE_PATH")" ]]; then
@@ -806,37 +840,44 @@ before_show_menu() {
 }
 
 # --- 入口 ---
-if [[ $EUID -ne 0 && "${VANBLOG_SKIP_ROOT_CHECK:-}" != "1" ]]; then
-    gum_err "请使用 root 用户运行此脚本（测试环境可设 VANBLOG_SKIP_ROOT_CHECK=1）"
-    exit 1
-fi
+main() {
+    if [[ $EUID -ne 0 && "${VANBLOG_SKIP_ROOT_CHECK:-}" != "1" ]]; then
+        gum_err "请使用 root 用户运行此脚本（测试环境可设 VANBLOG_SKIP_ROOT_CHECK=1）"
+        exit 1
+    fi
 
-if ! command -v curl >/dev/null 2>&1; then
-    gum_err "缺少 curl,请先安装"
-    exit 1
-fi
+    if ! command -v curl >/dev/null 2>&1; then
+        gum_err "缺少 curl,请先安装"
+        exit 1
+    fi
 
-ensure_gum  # 自动安装 gum（如果缺失）
-mkdir -p "$VANBLOG_BASE_PATH"
+    ensure_gum  # 自动安装 gum（如果缺失）
+    mkdir -p "$VANBLOG_BASE_PATH"
 
-if [[ $# -gt 0 ]]; then
-    case "$1" in
-        install)     install_vanblog 0 ;;
-        config)      config_compose; before_show_menu ;;
-        start)       start_vanblog 0 ;;
-        stop)        stop_vanblog 0 ;;
-        restart)     restart_vanblog 0 ;;
-        update)      update_vanblog 0 ;;
-        log)         show_log ;;
-        backup)      backup_vanblog 0 ;;
-        restore)     restore_vanblog 0 ;;
-        maintenance) enter_maintenance ;;
-        uninstall)   uninstall_vanblog "${2:-}" ;;
-        pack)        shift; pack_cli "$@" ;;
-        diagnose)    diagnose_vanblog 0 ;;
-        -h|--help|help) show_usage ;;
-        *)           show_usage; exit 1 ;;
-    esac
-else
-    show_menu
+    if [[ $# -gt 0 ]]; then
+        case "$1" in
+            install)     install_vanblog 0 ;;
+            config)      config_compose; before_show_menu ;;
+            start)       start_vanblog 0 ;;
+            stop)        stop_vanblog 0 ;;
+            restart)     restart_vanblog 0 ;;
+            update)      update_vanblog 0 ;;
+            log)         show_log ;;
+            backup)      backup_vanblog 0 ;;
+            restore)     restore_vanblog 0 ;;
+            maintenance) enter_maintenance ;;
+            uninstall)   uninstall_vanblog "${2:-}" ;;
+            pack)        shift; pack_cli "$@" ;;
+            diagnose)    diagnose_vanblog 0 ;;
+            -h|--help|help) show_usage ;;
+            *)           show_usage; exit 1 ;;
+        esac
+    else
+        show_menu
+    fi
+}
+
+# 直接执行或通过 `curl ... | bash` 管道执行时运行 main；被单元测试 source 时只导出函数。
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
 fi

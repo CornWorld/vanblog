@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Vanblog dev 容器（`VANBLOG_MODE=dev`）。三服务：PocketBase `:8090`、Astro `:4321`、Caddy `:80/:443`。工作区 `/workspace`，工具链 `pnpm node go git caddy`。
+Vanblog dev 容器（`VANBLOG_MODE=dev`）。三服务：PocketBase `:8090`、Astro `:4321`、Caddy `:80/:443`。工作区 `/workspace`，容器内工具链 `pnpm node git caddy`（Go 后端二进制预编译进镜像；编译/测试 `vault/` 需宿主机 `go` 工具链）。
 
 ## 环境
 
