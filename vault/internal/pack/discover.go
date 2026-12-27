@@ -106,6 +106,9 @@ func DiscoverLocal(root string) ([]Pack, error) {
 		if !entry.IsDir() {
 			continue
 		}
+		if entry.Name() == customCodeStagingDir {
+			continue
+		}
 		packDir := filepath.Join(root, entry.Name())
 		id, err := readIdentity(filepath.Join(packDir, "pack.json"))
 		if err != nil {

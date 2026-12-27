@@ -1,6 +1,7 @@
 package pack
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -230,5 +231,82 @@ func TestWriteCustomCodePack_RefusesForeignPack(t *testing.T) {
 func TestWriteCustomCodePack_RequiresLocalDir(t *testing.T) {
 	if err := WriteCustomCodePack("", CustomCode{CSS: "x"}); err == nil {
 		t.Fatal("empty local dir must fail loudly")
+	}
+}
+
+func TestWriteCustomCodePack_RenameFailureRollsBackAndKeepsDiscoverable(t *testing.T) {
+	local := t.TempDir()
+	if err := WriteCustomCodePack(local, CustomCode{CSS: "v1{color:blue}"}); err != nil {
+		t.Fatalf("initial write: %v", err)
+	}
+
+	origRename := customCodeRename
+	calls := 0
+	customCodeRename = func(oldpath, newpath string) error {
+		calls++
+		// 1st call moves existing site-custom -> backup; fail the 2nd call (publish tmp -> site-custom).
+		if calls == 2 {
+			return errors.New("simulated publish rename failure")
+		}
+		return origRename(oldpath, newpath)
+	}
+	t.Cleanup(func() { customCodeRename = origRename })
+
+	if err := WriteCustomCodePack(local, CustomCode{CSS: "v2{color:red}"}); err == nil {
+		t.Fatal("expected publish error, got nil")
+	}
+
+	// Previous pack must be rolled back intact.
+	got, err := os.ReadFile(filepath.Join(local, CustomCodePackName, "frontend", "style.css"))
+	if err != nil {
+		t.Fatalf("read rolled-back style.css: %v", err)
+	}
+	if string(got) != "v1{color:blue}" {
+		t.Fatalf("rolled-back CSS = %q, want %q", string(got), "v1{color:blue}")
+	}
+
+	// Boot-time DiscoverLocal must succeed and see only site-custom (no leftover temp dirs).
+	packs, err := DiscoverLocal(local)
+	if err != nil {
+		t.Fatalf("DiscoverLocal after rollback failed: %v", err)
+	}
+	if len(packs) != 1 || packs[0].Name != CustomCodePackName {
+		t.Fatalf("DiscoverLocal packs = %+v, want [%s]", packs, CustomCodePackName)
+	}
+	if _, err := os.Stat(filepath.Join(local, customCodeStagingDir)); !os.IsNotExist(err) {
+		t.Fatalf("expected empty staging dir to be cleaned up, stat err = %v", err)
+	}
+}
+
+func TestDiscoverLocal_IgnoresLeftoverStagingDirButRejectsStagingSymlink(t *testing.T) {
+	local := t.TempDir()
+	if err := WriteCustomCodePack(local, CustomCode{CSS: "ok{}"}); err != nil {
+		t.Fatalf("initial write: %v", err)
+	}
+
+	// Simulate an interrupted write leaving an incomplete directory inside .vanblog-staging.
+	leftover := filepath.Join(local, customCodeStagingDir, CustomCodePackName+"-crashed")
+	if err := os.MkdirAll(leftover, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	packs, err := DiscoverLocal(local)
+	if err != nil {
+		t.Fatalf("DiscoverLocal must ignore leftover staging dir, got: %v", err)
+	}
+	if len(packs) != 1 || packs[0].Name != CustomCodePackName {
+		t.Fatalf("DiscoverLocal packs = %+v", packs)
+	}
+
+	// A symlink disguised as the staging directory must still fail closed.
+	if err := os.RemoveAll(filepath.Join(local, customCodeStagingDir)); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(local, customCodeStagingDir)); err != nil {
+		t.Skip("symlinks unavailable")
+	}
+	if _, err := DiscoverLocal(local); err == nil {
+		t.Fatal("DiscoverLocal must reject symlink named after staging dir")
 	}
 }

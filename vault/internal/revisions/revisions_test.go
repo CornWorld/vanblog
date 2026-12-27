@@ -2,6 +2,8 @@ package revisions
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"testing"
@@ -411,9 +413,11 @@ func TestRetentionTrimsOnUpdateHook(t *testing.T) {
 	if err != nil {
 		t.Fatalf("posts collection: %v", err)
 	}
-	trigger := func() {
+	trigger := func(nextTitle string) {
+		updated := post.Fresh()
+		updated.Set("title", nextTitle)
 		ev := &core.RecordRequestEvent{
-			Record:     post,
+			Record:     updated,
 			Collection: postsCol,
 			RequestEvent: &core.RequestEvent{
 				App:      app,
@@ -427,7 +431,7 @@ func TestRetentionTrimsOnUpdateHook(t *testing.T) {
 	}
 
 	for i := 0; i < 4; i++ {
-		trigger()
+		trigger(fmt.Sprintf("Updated-%d", i+1))
 	}
 	revs, err := mgr.List(post.Id, 10)
 	if err != nil {
@@ -435,6 +439,116 @@ func TestRetentionTrimsOnUpdateHook(t *testing.T) {
 	}
 	if len(revs) != 2 {
 		t.Fatalf("revisions after 4 updates with maxKeep=2 = %d, want 2", len(revs))
+	}
+}
+
+// TestRejectedUpdateDoesNotCaptureOrPrune 钉住 CORN-17 #05:下游拒绝更新时
+// 不得写入新快照、也不得执行 Cleanup 淘汰仅存的可恢复历史。
+func TestRejectedUpdateDoesNotCaptureOrPrune(t *testing.T) {
+	app := setupApp(t)
+	mgr := New(app)
+	post := createTestPost(t, app, "v1", "body-v1", "published")
+	setRetention(t, app, "revisionsRetention", 1)
+
+	// Pre-seed history "v1" and advance post to "v2".
+	if err := mgr.CaptureBeforeUpdate(post, ReasonManual, ""); err != nil {
+		t.Fatalf("capture v1: %v", err)
+	}
+	post.Set("title", "v2")
+	post.Set("content", "body-v2")
+	if err := app.Save(post); err != nil {
+		t.Fatalf("save v2: %v", err)
+	}
+	time.Sleep(15 * time.Millisecond)
+
+	postsCol, err := app.FindCollectionByNameOrId("posts")
+	if err != nil {
+		t.Fatalf("posts collection: %v", err)
+	}
+	updated := post.Fresh()
+	updated.Set("title", "v3-rejected")
+	ev := &core.RecordRequestEvent{
+		Record:     updated,
+		Collection: postsCol,
+		RequestEvent: &core.RequestEvent{
+			App:      app,
+			Request:  httptest.NewRequest("PATCH", "/api/collections/posts/records/"+post.Id, nil),
+			Response: httptest.NewRecorder(),
+		},
+	}
+	wantErr := errors.New("downstream rejected")
+	err = app.OnRecordUpdateRequest("posts").Trigger(ev, func(e *core.RecordRequestEvent) error {
+		return wantErr
+	})
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("expected error %v, got %v", wantErr, err)
+	}
+
+	revs, err := mgr.List(post.Id, 10)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(revs) != 1 {
+		t.Fatalf("revisions after rejected update = %d, want 1", len(revs))
+	}
+	snap, err := ExtractSnapshot(revs[0])
+	if err != nil {
+		t.Fatalf("extract: %v", err)
+	}
+	if snap.Title != "v1" {
+		t.Fatalf("recoverable history v1 evicted on rejected update; got %q", snap.Title)
+	}
+}
+
+// TestNoOpUpdateSkipsCaptureAndPrune 钉住无实质改动(title/content/status 均未变)
+// 不产生重复快照，也不挤掉既有历史。
+func TestNoOpUpdateSkipsCaptureAndPrune(t *testing.T) {
+	app := setupApp(t)
+	mgr := New(app)
+	post := createTestPost(t, app, "v1", "body-v1", "published")
+	setRetention(t, app, "revisionsRetention", 1)
+
+	if err := mgr.CaptureBeforeUpdate(post, ReasonManual, ""); err != nil {
+		t.Fatalf("capture v1: %v", err)
+	}
+	post.Set("title", "v2")
+	if err := app.Save(post); err != nil {
+		t.Fatalf("save v2: %v", err)
+	}
+	time.Sleep(15 * time.Millisecond)
+
+	postsCol, err := app.FindCollectionByNameOrId("posts")
+	if err != nil {
+		t.Fatalf("posts collection: %v", err)
+	}
+	noopRec := post.Fresh()
+	noopRec.Set("viewCount", 42)
+	ev := &core.RecordRequestEvent{
+		Record:     noopRec,
+		Collection: postsCol,
+		RequestEvent: &core.RequestEvent{
+			App:      app,
+			Request:  httptest.NewRequest("PATCH", "/api/collections/posts/records/"+post.Id, nil),
+			Response: httptest.NewRecorder(),
+		},
+	}
+	if err := app.OnRecordUpdateRequest("posts").Trigger(ev, func(e *core.RecordRequestEvent) error { return e.Next() }); err != nil {
+		t.Fatalf("trigger noop update: %v", err)
+	}
+
+	revs, err := mgr.List(post.Id, 10)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(revs) != 1 {
+		t.Fatalf("revisions after no-op update = %d, want 1", len(revs))
+	}
+	snap, err := ExtractSnapshot(revs[0])
+	if err != nil {
+		t.Fatalf("extract: %v", err)
+	}
+	if snap.Title != "v1" {
+		t.Fatalf("history v1 evicted by no-op update; got %q", snap.Title)
 	}
 }
 
@@ -461,8 +575,10 @@ func TestCleanupSkippedWhenSiteUnreadable(t *testing.T) {
 		t.Fatalf("posts collection: %v", err)
 	}
 	for i := 0; i < 51; i++ {
+		updated := post.Fresh()
+		updated.Set("title", fmt.Sprintf("Updated-%d", i+1))
 		ev := &core.RecordRequestEvent{
-			Record:     post,
+			Record:     updated,
 			Collection: postsCol,
 			RequestEvent: &core.RequestEvent{
 				App:      app,
