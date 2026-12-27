@@ -7,12 +7,41 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
-	"strings"
+	"regexp"
 	"time"
 
 	"github.com/cornworld/vanblog/internal/mediaurl"
 	"github.com/pocketbase/pocketbase/core"
 )
+
+// imgSrcAttrPattern matches HTML <img ... src="..."> / <img ... src='...'>
+// attributes so ingest rewrites only exact img src values without corrupting
+// prose or prefix-overlapping URLs (e.g. a.png vs a.png.webp).
+var imgSrcAttrPattern = regexp.MustCompile(`(<img[^>]+src=)(?:"([^"]+)"|'([^']+)')`)
+
+func replaceImgSrcs(content string, replacements map[string]string) string {
+	if len(replacements) == 0 {
+		return content
+	}
+	return imgSrcAttrPattern.ReplaceAllStringFunc(content, func(match string) string {
+		parts := imgSrcAttrPattern.FindStringSubmatch(match)
+		if len(parts) < 4 {
+			return match
+		}
+		if parts[2] != "" {
+			if next, ok := replacements[parts[2]]; ok {
+				return parts[1] + `"` + next + `"`
+			}
+			return match
+		}
+		if parts[3] != "" {
+			if next, ok := replacements[parts[3]]; ok {
+				return parts[1] + `'` + next + `'`
+			}
+		}
+		return match
+	})
+}
 
 // IngestExternalImages scans a post's content for external image URLs
 // (http/https), downloads each one, stores it as a local media record, and
@@ -30,12 +59,12 @@ func (m *Manager) IngestExternalImages(postID string) (ingested int, failed int,
 		return 0, 0, fmt.Errorf("media: post not found: %w", err)
 	}
 
-	content := post.GetString("content")
-	if content == "" {
+	origContent := post.GetString("content")
+	if origContent == "" {
 		return 0, 0, nil
 	}
 
-	urls := mediaurl.ExtractExternalImgURLs(content)
+	urls := mediaurl.ExtractExternalImgURLs(origContent)
 	if len(urls) == 0 {
 		return 0, 0, nil
 	}
@@ -46,6 +75,7 @@ func (m *Manager) IngestExternalImages(postID string) (ingested int, failed int,
 	}
 
 	client := &http.Client{Timeout: 30 * time.Second}
+	replacements := make(map[string]string, len(urls))
 
 	for _, imgURL := range urls {
 		newURL, err := m.downloadAndStore(client, mediaCol, imgURL)
@@ -55,7 +85,7 @@ func (m *Manager) IngestExternalImages(postID string) (ingested int, failed int,
 			failed++
 			continue
 		}
-		content = strings.ReplaceAll(content, imgURL, newURL)
+		replacements[imgURL] = newURL
 		ingested++
 
 		// The scan hook (async goroutine) may race with us and create a
@@ -64,11 +94,27 @@ func (m *Manager) IngestExternalImages(postID string) (ingested int, failed int,
 		m.cleanupDuplicateTrackers(imgURL)
 	}
 
-	// Only save if content changed
-	if ingested > 0 {
-		post.Set("content", content)
-		if err := m.app.Save(post); err != nil {
-			return ingested, failed, fmt.Errorf("media: failed to save post: %w", err)
+	// Re-read the post inside a short transaction after all network I/O finishes
+	// and apply URL replacements onto the latest content, so concurrent edits
+	// made during slow image downloads are never overwritten.
+	if len(replacements) > 0 {
+		if err := m.app.RunInTransaction(func(txApp core.App) error {
+			latest, err := txApp.FindRecordById("posts", postID)
+			if err != nil {
+				return fmt.Errorf("media: post not found: %w", err)
+			}
+			latestContent := latest.GetString("content")
+			merged := replaceImgSrcs(latestContent, replacements)
+			if merged == latestContent {
+				return nil
+			}
+			latest.Set("content", merged)
+			if err := txApp.Save(latest); err != nil {
+				return fmt.Errorf("media: failed to save post: %w", err)
+			}
+			return nil
+		}); err != nil {
+			return ingested, failed, err
 		}
 	}
 

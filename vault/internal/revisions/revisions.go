@@ -55,8 +55,11 @@ func New(app core.App) *Manager {
 }
 
 // snapshotBeforePostUpdate captures the current post state as a revision
-// before an HTTP update applies the new state. Failures are logged but
-// non-fatal — a missing revision is better than a blocked post save.
+// when an HTTP update succeeds. The pre-update DB record is read before
+// e.Next(), while writing the revision and pruning retention run strictly
+// AFTER e.Next() succeeds so failed/rejected updates never evict history.
+// Failures are logged but non-fatal — a missing revision is better than a
+// blocked post save.
 func (m *Manager) snapshotBeforePostUpdate(e *core.RecordRequestEvent) error {
 	siteRec, err := site.Get(m.app)
 	if err != nil {
@@ -68,25 +71,26 @@ func (m *Manager) snapshotBeforePostUpdate(e *core.RecordRequestEvent) error {
 		// 只有 UI 没有执行面,2026-09-18 接线)。
 		return e.Next()
 	}
-	oldRecord, err := m.app.FindRecordById("posts", e.Record.Id)
-	if err == nil && oldRecord != nil {
+	oldRecord, oldErr := m.app.FindRecordById("posts", e.Record.Id)
+	if err := e.Next(); err != nil {
+		return err
+	}
+	if oldErr == nil && oldRecord != nil && ShouldSnapshot(oldRecord, e.Record) {
 		if err := m.CaptureBeforeUpdate(oldRecord, ReasonAutoSave, ""); err != nil {
 			slog.Warn("[revisions] capture failed", "post", e.Record.Id, "err", err)
-		}
-		// 保留策略:裁剪到 site.revisionsRetention。修订删除是数据面
-		// (归 Go),数值是偏好(归站点配置,admin 设置页既有编辑器,
-		// 运行时读取)。复用上面已取的 siteRec——MaxKeep() 会再查一次。
-		// 读不到站点配置时跳过裁剪(fail-closed):缺省 50 可能比用户
-		// 配置的 revisionsRetention 更狠,瞬时读失败不该触发超裁
-		// (与 backups 裁剪的 backupKeep 姿态一致);下次更新自然重试。
-		if siteRec == nil {
-			return e.Next()
-		}
-		if err := m.Cleanup(e.Record.Id, maxKeepFrom(siteRec)); err != nil {
-			slog.Warn("[revisions] cleanup failed", "post", e.Record.Id, "err", err)
+		} else if siteRec != nil {
+			// 保留策略:裁剪到 site.revisionsRetention。修订删除是数据面
+			// (归 Go),数值是偏好(归站点配置,admin 设置页既有编辑器,
+			// 运行时读取)。复用上面已取的 siteRec——MaxKeep() 会再查一次。
+			// 读不到站点配置时跳过裁剪(fail-closed):缺省 50 可能比用户
+			// 配置的 revisionsRetention 更狠,瞬时读失败不该触发超裁
+			// (与 backups 裁剪的 backupKeep 姿态一致);下次更新自然重试。
+			if err := m.Cleanup(e.Record.Id, maxKeepFrom(siteRec)); err != nil {
+				slog.Warn("[revisions] cleanup failed", "post", e.Record.Id, "err", err)
+			}
 		}
 	}
-	return e.Next()
+	return nil
 }
 
 // defaultMaxKeep 与 init 迁移/admin 设置页的缺省一致(50)。此前修订
