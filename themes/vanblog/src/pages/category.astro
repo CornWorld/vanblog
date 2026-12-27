@@ -31,13 +31,18 @@ const authorCard = await getAuthorCardProps(pb, site);
 // showYear=true)逐分类渲染。
 const openInNewWindow = site?.displayOptions?.openArticleLinksInNewWindow === true;
 const wordTotal = posts.reduce((sum, p) => sum + (p.content?.length || 0), 0);
-const byCategory: Record<string, { id: string; title: string; createdAt?: string; path?: string }[]> = {};
+const byCategory = new Map<string, { id: string; title: string; createdAt?: string; path?: string }[]>();
 for (const post of posts) {
   if (!post.id) continue;
   const name = post.expand?.category?.name || '未分类';
-  (byCategory[name] ||= []).push({ id: post.id, title: post.title, createdAt: post.created, path: post.pathname });
+  let bucket = byCategory.get(name);
+  if (!bucket) {
+    bucket = [];
+    byCategory.set(name, bucket);
+  }
+  bucket.push({ id: post.id, title: post.title, createdAt: post.created, path: post.pathname });
 }
-const categoryNames = Object.keys(byCategory).sort((a, b) => a.localeCompare(b));
+const categoryNames = Array.from(byCategory.keys()).sort((a, b) => a.localeCompare(b));
 ---
 <BaseLayout title="分类" path="/category" sideBar>
   <div class="bg-white card-shadow dark:bg-dark dark:card-shadow-dark py-4 px-8 md:py-6 md:px-8">
@@ -57,7 +62,7 @@ const categoryNames = Object.keys(byCategory).sort((a, b) => a.localeCompare(b))
             <TimeLineItem
               client:load
               date={name}
-              articles={byCategory[name]}
+              articles={byCategory.get(name) ?? []}
               defaultOpen={false}
               showYear={true}
               openArticleLinksInNewWindow={openInNewWindow}

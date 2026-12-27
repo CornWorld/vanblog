@@ -98,6 +98,9 @@ export const DisplayOptionsSchema = z
     openArticleLinksInNewWindow: z.boolean(),
     showExpirationReminder: z.boolean(),
     showEditButton: z.boolean(),
+    backupKeep: z.number().int().min(0).optional(),
+    feedLimit: z.number().int().min(1).max(100).optional(),
+    unlockTTLDays: z.number().int().min(1).max(30).optional(),
   })
   .strict();
 export const OutputConfigSchema = z

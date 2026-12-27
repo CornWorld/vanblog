@@ -13,4 +13,6 @@ interface Props {
 
 const props = Astro.props as Props;
 ---
-<BasePackPage {...props} />
+<BasePackPage {...props}>
+  <slot />
+</BasePackPage>

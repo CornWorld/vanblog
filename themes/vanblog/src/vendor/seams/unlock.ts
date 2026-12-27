@@ -57,13 +57,20 @@ export async function unlockPost(
   password: string
 ): Promise<UnlockResult> {
   try {
-    // 当前页面 URL 的主题挂载前缀(/themes/<name> 或空串)——Go 层据此把
-    // 解锁 cookie 的 Path 限定到真实页面 URL。
-    const mount = typeof location !== "undefined" ? location.pathname.match(/^\/themes\/[^/]+/) : null;
+    // 当前页面 URL 的主题挂载前缀(/themes/<name> 或空串)与真实页面路径——
+    // 即使读者通过 /post/<recordId> 访问带 slug 的加密文章,cookie Path 也与
+    // 浏览器地址栏一致,刷新后仍保持解锁态(CORN-17 #58)。
+    const pagePath = typeof location !== "undefined" ? location.pathname : "";
+    const mount = pagePath ? pagePath.match(/^\/themes\/[^/]+/) : null;
     const res = await fetch(`${__VANBLOG_THEME_PREFIX__}/api/unlock`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, password, basePath: mount ? mount[0] : "" }),
+      body: JSON.stringify({
+        id,
+        password,
+        basePath: mount ? mount[0] : "",
+        ...(pagePath ? { pagePath } : {}),
+      }),
     });
     const data = (await res.json().catch(() => null)) as UnlockResponse | null;
     if (res.ok) {

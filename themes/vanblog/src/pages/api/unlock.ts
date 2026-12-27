@@ -14,6 +14,11 @@ import { normalizeMathDelimiters } from '@vanblog/base/lib/markdown/normalizeMat
 import { upstreamDom } from '../../lib/upstreamMarkdown';
 import { extractHeadings } from '../../lib/toc';
 import { estimateReadingStats } from '../../lib/readingTime';
+import {
+  parseSetCookieMeta,
+  resolveUnlockCookiePath,
+  sanitizeBasePath,
+} from '../../lib/unlockCookie';
 
 const json = (data: unknown, status: number) =>
   new Response(JSON.stringify(data), {
@@ -22,13 +27,13 @@ const json = (data: unknown, status: number) =>
   });
 
 export const POST: APIRoute = async ({ locals, request, cookies }) => {
-  let body: { id?: string; password?: string; basePath?: string };
+  let body: { id?: string; password?: string; basePath?: string; pagePath?: string };
   try {
     body = await request.json();
   } catch {
     return json({ message: '无效请求' }, 400);
   }
-  const id = String(body.id ?? '');
+  const id = String(body.id ?? '').replace(/^\/+/, '');
   const password = String(body.password ?? '');
   if (!id || !password) return json({ message: '输入不能为空！' }, 400);
 
@@ -36,8 +41,8 @@ export const POST: APIRoute = async ({ locals, request, cookies }) => {
   // basePath = 页面 URL 的主题挂载前缀(客户端按 location.pathname 计算,根
   // 空间为空串)。Go 层校验后写进解锁 cookie 的 Path,保证刷新/分享时页面
   // URL 一定带上 cookie(两个 URL 空间都正确)。
-  const basePath = typeof body.basePath === 'string' && body.basePath ? body.basePath : '';
-  const r = await fetch(`${pb.baseURL}/api/vanblog/posts/${id}/unlock`, {
+  const basePath = sanitizeBasePath(body.basePath);
+  const r = await fetch(`${pb.baseURL}/api/vanblog/posts/${encodeURIComponent(id)}/unlock`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -47,26 +52,29 @@ export const POST: APIRoute = async ({ locals, request, cookies }) => {
   });
   if (!r.ok) {
     const err = await r.json().catch(() => null);
+    const status = r.status === 404 ? 404 : r.status === 429 ? 429 : r.status >= 500 ? 503 : 401;
     return json(
-      { message: err?.message || '密码错误！请重试！' },
-      r.status === 404 ? 404 : r.status === 429 ? 429 : 401,
+      { message: err?.message || (status === 503 ? '服务暂时不可用，请稍后重试' : '密码错误！请重试！') },
+      status,
     );
   }
   const { content } = await r.json();
 
   // 中继 Go 层 Set-Cookie(vb-unlock-<id> = HMAC 签名 token),浏览器刷新/
-  // 分享后凭 cookie 免密重看。cookie path 必须等于**页面 URL**(/post/<id>,
-  // 可带主题挂载前缀)——path 永不匹配页面会让解锁后刷新仍回到锁定态,
-  // 死循环。id 可能是带前导斜杠的 slug 路径,归一之。
-  const cookiePath = `${basePath}/post/${id.replace(/^\//, "")}`;
+  // 分享后凭 cookie 免密重看。优先对齐浏览器真实访问的 pagePath(例如以
+  // record ID 访问带自定义 slug 的文章时),否则回落到编码后的 /post/<id>。
+  const cookiePath = resolveUnlockCookiePath(basePath, id, body.pagePath);
+  const isHttps =
+    request.headers.get('x-forwarded-proto') === 'https' ||
+    new URL(request.url).protocol === 'https:';
   for (const raw of r.headers.getSetCookie?.() ?? []) {
-    const [pair] = raw.split(';');
-    const eq = pair.indexOf('=');
-    if (eq > 0) {
-      cookies.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim(), {
+    const parsed = parseSetCookieMeta(raw);
+    if (parsed) {
+      cookies.set(parsed.name, parsed.value, {
         path: cookiePath,
-        maxAge: 86400 * 7,
+        maxAge: parsed.maxAge,
         httpOnly: true,
+        secure: parsed.secure || isHttps,
         sameSite: 'lax',
       });
     }
