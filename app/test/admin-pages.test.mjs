@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import vm from 'node:vm';
+import { checkAdminInlineScripts, scanScriptTags } from '../../scripts/check/inline-script-guard.mjs';
 
 const EDIT_ASTRO = readFileSync(
   resolve(import.meta.dirname, '../src/pages/admin/edit/[id].astro'),
@@ -13,11 +15,13 @@ const SITE_ASTRO = readFileSync(
   'utf8',
 );
 
-// Extract the main <script is:inline> executable block (not type="application/json").
+// Extract the main bundled <script> executable block (no is:inline, no JSON,
+// and not the appearance-card import module) and strip TypeScript annotations
+// so vm.runInNewContext executes the exact compiled page logic.
 function extractInlineScript(astroSrc) {
-  const m = astroSrc.match(/<script is:inline>([\s\S]*?)<\/script>/);
-  assert.ok(m, 'expected <script is:inline> block');
-  return m[1];
+  const m = astroSrc.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(m, 'expected bundled <script> block (no is:inline)');
+  return stripTypeScriptTypes(m[1], { mode: 'strip' });
 }
 
 // Minimal DOM + EventTarget harness for exercising the exact inline scripts
@@ -616,4 +620,24 @@ test('CORN-17 #08: custom-code save is blocked while pending or on load failure,
     await tick();
     assert.deepEqual({ ...puts[0].body }, { css: '.a{}', js: '' });
   }
+});
+
+test('Governance: edit/[id].astro & site.astro have zero executable <script is:inline> and brace-aware scanner handles => in attributes', () => {
+  // Real repo admin dir must pass the ratchet guard with 0 violations
+  assert.deepEqual(checkAdminInlineScripts(), []);
+
+  // Verify edit/[id].astro & site.astro themselves contain no non-JSON is:inline blocks
+  for (const [label, src] of [['edit/[id].astro', EDIT_ASTRO], ['site.astro', SITE_ASTRO]]) {
+    const inlineExec = scanScriptTags(src).filter(
+      (t) => /\bis:inline\b/.test(t.attrs) && !/application\/json/i.test(t.attrs),
+    );
+    assert.equal(inlineExec.length, 0, `${label} must not regress to executable <script is:inline>`);
+  }
+
+  // Regression: arrow `=>` inside self-closing set:html={...} must not confuse tag scanner
+  const sample = `<script is:inline type="application/json" set:html={items.map(x => x.id)} />\n<script is:inline>\n${'const a = 1;\n'.repeat(25)}</script>`;
+  const tags = scanScriptTags(sample);
+  assert.equal(tags.length, 1);
+  assert.match(tags[0].attrs, /\bis:inline\b/);
+  assert.ok(tags[0].body.split('\n').length > 20);
 });

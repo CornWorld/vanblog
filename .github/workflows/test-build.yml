@@ -49,12 +49,12 @@ jobs:
       - name: Generate core schema artifact
         run: pnpm build:models
 
-      - name: go test ./...
+      - name: go test -race ./...
         working-directory: vault
         env:
           GOPROXY: direct
           GONOSUMDB: "*"
-        run: go test ./...
+        run: go test -race ./...
 
   # ── JS behavior tests: node:test suites (pure resolver, hermetic
   #     lifecycle, real-build cache e2e). Previously only runnable by hand ──
@@ -73,6 +73,12 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: SDK model schemas (types + Zod fixtures)
+        run: pnpm test:models:types && pnpm test:models:fixtures
+
+      - name: Admin inline-script guard
+        run: node scripts/check/inline-script-guard.mjs
 
       - name: Packs resolver (pure functions, fixture FS)
         run: pnpm --filter vanblog-app test:packs
@@ -102,8 +108,8 @@ jobs:
       - name: Cache e2e (builds base theme, real HTTP on :4399)
         run: pnpm --filter vanblog-app test:e2e:cache
 
-      - name: ESLint (app, sdk, themes, docs-site)
-        run: npx eslint app/src sdk/src themes/base/src themes/vanblog/src docs/.site/rehype-md-links.mjs docs/.site/src/content.config.ts
+      - name: ESLint (app, sdk, themes, docs-site, checks)
+        run: npx eslint app/src sdk/src themes/base/src themes/vanblog/src docs/.site/rehype-md-links.mjs docs/.site/src/content.config.ts scripts/check/inline-script-guard.mjs
 
       - name: Astro check (app + both themes)
         run: pnpm -r check

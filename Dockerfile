@@ -280,7 +280,7 @@ COPY models.config.mjs /workspace/models.config.mjs
 # Agents read these instead of relying on pre-baked Skills, so knowledge never
 # drifts from the code. See AGENTS.md for the contract.
 COPY docs/ /workspace/docs/
-COPY AGENTS.md /workspace/AGENTS.md
+COPY docker/agent-AGENTS.md /workspace/AGENTS.md
 # Pi agent project config: skill package + model settings + init scripts.
 # Model is a placeholder — init-pi-config.mjs resolves a live Zen free model
 # at container startup (run from entrypoint.dev.sh).
@@ -315,7 +315,7 @@ COPY themes/ /workspace/themes/
 COPY scripts/ /workspace/scripts/
 COPY models.config.mjs /workspace/models.config.mjs
 COPY docs/ /workspace/docs/
-COPY AGENTS.md /workspace/AGENTS.md
+COPY docker/agent-AGENTS.md /workspace/AGENTS.md
 COPY .pi/ /workspace/.pi/
 COPY .agents/ /workspace/.agents/
 COPY docker/entrypoint.dev.sh /entrypoint.sh

@@ -484,6 +484,42 @@ await assert('ED3 CodeMirror 输入同步 #post-content', async () => {
     { timeout: 5000 },
   );
 });
+await assert('ED4 /admin/edit/new 保存草稿并更新 URL（验证打包 <script> 端到端有效）', async () => {
+  await page.fill('#f-title', 'E2E-BROWSER-SAVE-MARKER');
+  await page.fill('#f-path', '/e2e-browser-save');
+  await page.click('#btn-save');
+  await page.waitForURL(/\/admin\/edit\/(?!new\b)[^/?#]+/, { timeout: 10000 });
+  await page.waitForFunction(
+    () => (document.getElementById('save-state')?.textContent || '').includes('已保存'),
+    { timeout: 5000 },
+  );
+  // 清理本条浏览器创建的测试文章（pathname=/e2e-browser-save 也受收尾 journey 兜底清理）
+  const createdId = new URL(page.url()).pathname.split('/').pop();
+  if (createdId && createdId !== 'new') {
+    await page.evaluate(async (id) => {
+      await self.vanblog?.pb?.collection('posts').delete(id);
+    }, createdId).catch(() => {});
+  }
+});
+await assert('ED5 /admin/site 站点设置与自定义代码预加载就绪', async () => {
+  await gotoClean('/admin/site');
+  await page.waitForSelector('#site-form', { timeout: 10000 });
+  // 自定义代码 404 空态下预加载完成后按钮解锁（CORN-17 #08）
+  await page.waitForFunction(
+    () => {
+      const btn = document.getElementById('custom-code-save');
+      return !!btn && !btn.disabled;
+    },
+    { timeout: 10000 },
+  );
+});
+
+// ── 全局兜底：整个浏览器旅程期间不允许出现未豁免的页面异常 ──
+await assert('G1 全程零未捕获页面异常 (pageErrors === 0)', async () => {
+  if (pageErrors.length > 0) {
+    throw new Error(`发现 ${pageErrors.length} 条页面异常: ${pageErrors.join(' | ')}`);
+  }
+});
 
 await browser.close();
 

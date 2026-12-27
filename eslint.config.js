@@ -30,6 +30,20 @@ export default [
       "no-empty": ["error", { allowEmptyCatch: true }],
     },
   },
+  // Type-checked floating-promise guard scoped strictly to the small, pure TS
+  // SDK package (zero noise on Astro/browser files; prevents CORN-17 #43).
+  {
+    files: ["sdk/src/**/*.ts"],
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      "@typescript-eslint/no-floating-promises": "error",
+    },
+  },
   // Browser-runtime files (app/theme frontmatter & inline scripts, pack
   // frontend) — document/window/console etc. are runtime globals.
   {

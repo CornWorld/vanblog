@@ -74,16 +74,29 @@ if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
 fi
 OLD=$(curl -s "$BASE/api/collections/posts/records?filter=(pathname~'/e2e-')&perPage=50" -H "Authorization: $TOKEN" | jq -r '.items[].id')
 for id in $OLD; do delete_post "$id"; done
+for cid in $(curl -s "$BASE/api/collections/categories/records?filter=(name='E2E-BASE-CAT')" -H "Authorization: $TOKEN" | jq -r '.items[].id'); do
+  curl -s -X DELETE "$BASE/api/collections/categories/records/$cid" -H "Authorization: $TOKEN" >/dev/null
+done
+for tid in $(curl -s "$BASE/api/collections/tags/records?filter=(name='E2E-BASE-TAG')" -H "Authorization: $TOKEN" | jq -r '.items[].id'); do
+  curl -s -X DELETE "$BASE/api/collections/tags/records/$tid" -H "Authorization: $TOKEN" >/dev/null
+done
+
+E2E_CAT_ID=$(curl -s -X POST "$BASE/api/collections/categories/records" \
+  -H "Authorization: $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"E2E-BASE-CAT","type":"category"}' | jq -r '.id // "null"')
+E2E_BASE_TAG_ID=$(curl -s -X POST "$BASE/api/collections/tags/records" \
+  -H "Authorization: $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"E2E-BASE-TAG"}' | jq -r '.id // "null"')
 
 seed() { curl -s -X POST "$BASE/api/collections/posts/records" \
   -H "Authorization: $TOKEN" -H 'Content-Type: application/json' -d "$1"; }
-NORMAL_ID=$(seed '{"title":"E2E-NORMAL-MARKER 普通文","content":"普通正文","status":"published","private":false,"pathname":"/e2e-normal","deleted":false}' | jq -r '.id')
+NORMAL_ID=$(seed "{\"title\":\"E2E-NORMAL-MARKER 普通文\",\"content\":\"普通正文\",\"status\":\"published\",\"private\":false,\"pathname\":\"/e2e-normal\",\"deleted\":false,\"category\":\"$E2E_CAT_ID\",\"tags\":[\"$E2E_BASE_TAG_ID\"]}" | jq -r '.id')
 LOCKED_ID=$(seed '{"title":"E2E-LOCKED-MARKER 锁定文","content":"SECRET-E2E-LOCKED 锁定正文","status":"published","private":false,"password":"E2ELOCKPW1","pathname":"/e2e-locked","deleted":false}' | jq -r '.id')
 PRIVATE_ID=$(seed '{"title":"E2E-PRIVATE-MARKER 私密文","content":"SECRET-E2E-PRIVATE","status":"published","private":true,"pathname":"/e2e-private","deleted":false}' | jq -r '.id')
-for id in "$NORMAL_ID" "$LOCKED_ID" "$PRIVATE_ID"; do
+for id in "$NORMAL_ID" "$LOCKED_ID" "$PRIVATE_ID" "$E2E_CAT_ID" "$E2E_BASE_TAG_ID"; do
   [ -n "$id" ] && [ "$id" != "null" ] || { echo "seed failed"; exit 2; }
 done
-echo "seeded: normal=$NORMAL_ID locked=$LOCKED_ID private=$PRIVATE_ID"
+echo "seeded: normal=$NORMAL_ID locked=$LOCKED_ID private=$PRIVATE_ID cat=$E2E_CAT_ID tag=$E2E_BASE_TAG_ID"
 
 MEDIA_ID="null"
 FRESH_ID="null"
@@ -105,6 +118,12 @@ cleanup() {
   for id in "$NORMAL_ID" "$LOCKED_ID" "$PRIVATE_ID" "$FRESH_ID" "$SWITCH_ID"; do
     delete_post "$id"
   done
+  if [ -n "${E2E_CAT_ID:-}" ] && [ "$E2E_CAT_ID" != "null" ]; then
+    curl -s -X DELETE "$BASE/api/collections/categories/records/$E2E_CAT_ID" -H "Authorization: $TOKEN" >/dev/null
+  fi
+  if [ -n "${E2E_BASE_TAG_ID:-}" ] && [ "$E2E_BASE_TAG_ID" != "null" ]; then
+    curl -s -X DELETE "$BASE/api/collections/tags/records/$E2E_BASE_TAG_ID" -H "Authorization: $TOKEN" >/dev/null
+  fi
   if [ -n "$MEDIA_ID" ] && [ "$MEDIA_ID" != "null" ]; then
     curl -s -X DELETE "$BASE/api/collections/media/records/$MEDIA_ID" -H "Authorization: $TOKEN" >/dev/null
   fi
@@ -202,10 +221,18 @@ check "[ \"\$SWITCH_OK\" = 1 ]" "T10a 切走前文章公开可读(由 $ACTIVE �
 patch_theme "$OTHER"
 check "wait_theme '$OTHER' 15" "T10 site.activeTheme→$OTHER 经 poll 生效(≤30s)"
 if [ "$OTHER" = "base" ]; then
-  # base 是无样式主题:它的页面没有自带的 _astro 资源(构建产物里的 css/js 只属于
-  # pack 页),Astro 7 起不再给这些页面挂多余的样式表。改用 base 布局独有的页脚
-  # 文案确认根路径确实换成了 base 渲染。
+  # base 是无样式主题:除了布局页脚，还实测 Pack 页、分类/标签详情页、加密文页，
+  # 防止 base 主题作为脚手架模板出现静默退化（CORN-17 #21/#22/#23/#64）。
   check "curl -s \"$BASE/\" | grep -q 'Powered by Vanblog'" "T10 根路径由 base 主题渲染(布局页脚标记)"
+  BASE_PACK_CODE=$(curl -s -o /tmp/vb-base-pack.out -w '%{http_code}' "$BASE/p/bookmarks")
+  check "[ \"$BASE_PACK_CODE\" = 200 ] && grep -q 'bookmarks-title' /tmp/vb-base-pack.out" "T10b base 主题 /p/bookmarks 渲染 Pack 内容(#21)"
+  rm -f /tmp/vb-base-pack.out
+  BASE_CAT_HTML=$(curl -s "$BASE/categories/$E2E_CAT_ID")
+  check "echo \"\$BASE_CAT_HTML\" | grep -q 'E2E-NORMAL-MARKER'" "T10c base 主题 /categories/<id> 按 ID 过滤文章(#22)"
+  BASE_TAG_HTML=$(curl -s "$BASE/tags/$E2E_BASE_TAG_ID")
+  check "echo \"\$BASE_TAG_HTML\" | grep -q 'E2E-NORMAL-MARKER'" "T10d base 主题 /tags/<id> 按 ID 过滤文章(#23)"
+  BASE_LOCKED_HTML=$(curl -s "$BASE/posts/$LOCKED_ID")
+  check "echo \"\$BASE_LOCKED_HTML\" | grep -q '该文章已加密'" "T10e base 主题 /posts/<id> 加密文显示锁定提示(#64)"
 else
   check "curl -s \"$BASE/\" | grep -q \"/themes/$OTHER/_astro/\"" "T10 根路径资产前缀切到 $OTHER(withBase 生效)"
 fi

@@ -375,20 +375,20 @@ const settingsSchema = themes.find((t) => t.name === currentTheme)?.settings ?? 
 
   <script is:inline type="application/json" id="site-data" set:html={JSON.stringify({ siteId: id, commentsConfig: site?.commentsConfig || {} }).replace(/<\//g, '<\\/')} />
   <script is:inline type="application/json" id="theme-preview-data" set:html={JSON.stringify({ sitePalette: field('palette'), palettes }).replace(/<\//g, '<\\/')} />
-  <script is:inline>
-    const { siteId, commentsConfig: commentsConfigJson } = JSON.parse(document.getElementById('site-data').textContent);
-    // window.vanblog is set by AdminLayout's deferred module script, which
-    // runs AFTER this synchronous inline block — resolve lazily inside each
-    // handler instead of at parse time (that TypeError used to kill every
-    // handler on this page, including the pre-existing ones).
-    const getPb = () => self.vanblog && self.vanblog.pb;
+  <script>
+    (() => {
+    const siteDataEl = document.getElementById('site-data');
+    if (!siteDataEl?.textContent) return;
+    const { siteId, commentsConfig: commentsConfigJson } = JSON.parse(siteDataEl.textContent);
+    const win = self as any;
+    const getPb = () => win.vanblog && win.vanblog.pb;
     if (siteId) {
       // ── Tab 切换：hidden class + history.replaceState 同步 ?tab= ──
       const tablist = document.querySelector('[role="tablist"]');
       if (tablist) {
         const btns = Array.from(tablist.querySelectorAll('[data-tab-btn]'));
         const panels = Array.from(document.querySelectorAll('[data-tab-panel]'));
-        function activateTab(key) {
+        const activateTab = (key: string | null) => {
           btns.forEach((b) => {
             const on = b.getAttribute('data-tab-btn') === key;
             b.setAttribute('aria-selected', on ? 'true' : 'false');
@@ -399,8 +399,8 @@ const settingsSchema = themes.find((t) => t.name === currentTheme)?.settings ?? 
           panels.forEach((p) => {
             p.classList.toggle('hidden', p.getAttribute('data-tab-panel') !== key);
           });
-          history.replaceState(null, '', '/admin/site?tab=' + encodeURIComponent(key));
-        }
+          history.replaceState(null, '', '/admin/site?tab=' + encodeURIComponent(key || ''));
+        };
         btns.forEach((b) => {
           b.addEventListener('click', () => activateTab(b.getAttribute('data-tab-btn')));
         });
@@ -409,7 +409,7 @@ const settingsSchema = themes.find((t) => t.name === currentTheme)?.settings ?? 
       // ── 行编辑器：加行 / 删行（nav / links / socials）──
       document.querySelectorAll('[data-row-rubric]').forEach((fs) => {
         const rows = fs.querySelector('[data-rows]');
-        const del = (row) => row.remove();
+        const del = (row: Element | null) => row?.remove();
         fs.addEventListener('click', (e) => {
           const t = e.target instanceof Element ? e.target : null;
           if (!t) return;
@@ -433,13 +433,13 @@ const settingsSchema = themes.find((t) => t.name === currentTheme)?.settings ?? 
                 '<input data-social-type placeholder="类型，如 github" class="px-1.5 py-0.5 flex-1" />' +
                 '<input data-social-value placeholder="链接或 ID" class="px-1.5 py-0.5 flex-[2]" />';
             }
-            const delBtn = document.createElement('button');
-            delBtn.type = 'button';
-            delBtn.setAttribute('data-del-row', '');
-            delBtn.className = 'btn btn-danger btn-sm';
-            delBtn.setAttribute('aria-label', '删除该行');
-            delBtn.textContent = '删除';
-            row.appendChild(delBtn);
+            const removeBtn = document.createElement('button');
+            removeBtn.type = 'button';
+            removeBtn.setAttribute('data-del-row', '');
+            removeBtn.className = 'btn btn-danger btn-sm';
+            removeBtn.setAttribute('aria-label', '删除该行');
+            removeBtn.textContent = '删除';
+            row.appendChild(removeBtn);
             rows.appendChild(row);
             row.querySelector('input')?.focus();
             markDirty();
@@ -448,38 +448,38 @@ const settingsSchema = themes.find((t) => t.name === currentTheme)?.settings ?? 
       });
 
       // ── 行编辑器 → Site 模型序列化（strict shape）──
-      function serializeRowFields() {
-        const nav = [];
-        const links = [];
-        const socials = [];
+      const serializeRowFields = () => {
+        const nav: Array<{ name: string; value: string; level: number }> = [];
+        const links: Array<{ name: string; url: string }> = [];
+        const socials: Array<{ type: string; value: string }> = [];
         document.querySelectorAll('[data-row-rubric="nav"] [data-rows] > div').forEach((row) => {
-          const name = row.querySelector('[data-nav-name]');
-          const value = row.querySelector('[data-nav-value]');
+          const name = row.querySelector<HTMLInputElement>('[data-nav-name]');
+          const value = row.querySelector<HTMLInputElement>('[data-nav-value]');
           if (!name || !value) return;
-          const level = row.querySelector('[data-nav-level]');
+          const level = row.querySelector<HTMLInputElement>('[data-nav-level]');
           nav.push({ name: name.value, value: value.value, level: Number(level && level.value) || 0 });
         });
         document.querySelectorAll('[data-row-rubric="links"] [data-rows] > div').forEach((row) => {
-          const name = row.querySelector('[data-link-name]');
-          const url = row.querySelector('[data-link-url]');
+          const name = row.querySelector<HTMLInputElement>('[data-link-name]');
+          const url = row.querySelector<HTMLInputElement>('[data-link-url]');
           if (!name || !url) return;
           links.push({ name: name.value, url: url.value });
         });
         document.querySelectorAll('[data-row-rubric="socials"] [data-rows] > div').forEach((row) => {
-          const type = row.querySelector('[data-social-type]');
-          const value = row.querySelector('[data-social-value]');
+          const type = row.querySelector<HTMLInputElement>('[data-social-type]');
+          const value = row.querySelector<HTMLInputElement>('[data-social-value]');
           if (!type || !value) return;
           socials.push({ type: type.value, value: value.value });
         });
         return { nav, links, socials };
-      }
+      };
 
       // ── 主表单 dirty 指示 ──
       const saveBtn = document.getElementById('site-form-save');
       const SAVE_LABEL = '保存';
-      function markDirty() {
+      const markDirty = () => {
         if (saveBtn && saveBtn.textContent === SAVE_LABEL) saveBtn.textContent = SAVE_LABEL + ' •';
-      }
+      };
       const siteForm = document.getElementById('site-form');
       if (siteForm) {
         siteForm.addEventListener('input', markDirty);
@@ -487,16 +487,16 @@ const settingsSchema = themes.find((t) => t.name === currentTheme)?.settings ?? 
       }
 
       // ── Show/hide provider-specific config panels ──
-      const providerSelect = document.getElementById('commentsProvider');
-      const panels = {
+      const providerSelect = document.getElementById('commentsProvider') as HTMLSelectElement | null;
+      const panels: Record<string, HTMLElement | null> = {
         artalk: document.getElementById('comments-config-artalk'),
         external: document.getElementById('comments-config-external'),
       };
-      function showPanel(provider) {
+      const showPanel = (provider: string) => {
         Object.values(panels).forEach((p) => { if (p) p.style.display = 'none'; });
         const panel = panels[provider];
         if (panel) panel.style.display = '';
-      }
+      };
       if (providerSelect) {
         providerSelect.addEventListener('change', () => showPanel(providerSelect.value));
         showPanel(providerSelect.value);
@@ -506,35 +506,36 @@ const settingsSchema = themes.find((t) => t.name === currentTheme)?.settings ?? 
       try {
         const existingConfig = commentsConfigJson;
         if (existingConfig.server) {
-          const s = document.querySelector('[name="artalk_server"]'); if (s) s.value = existingConfig.server;
-          const n = document.querySelector('[name="artalk_site"]'); if (n) n.value = existingConfig.site || '';
+          const s = document.querySelector<HTMLInputElement>('[name="artalk_server"]'); if (s) s.value = existingConfig.server;
+          const n = document.querySelector<HTMLInputElement>('[name="artalk_site"]'); if (n) n.value = existingConfig.site || '';
         }
         if (existingConfig.customScript) {
-          const ta = document.querySelector('[name="external_script"]');
+          const ta = document.querySelector<HTMLTextAreaElement>('[name="external_script"]');
           if (ta) ta.textContent = existingConfig.customScript;
         }
-      } catch (_) {}
+      } catch { /* ignore */ }
 
       // ── 主题设置：schema 驱动表单 → PUT theme-settings（独立保存）──
       const tsSave = document.getElementById('theme-settings-save');
       if (tsSave) {
         tsSave.addEventListener('click', async () => {
           const status = document.getElementById('theme-settings-status');
-          const themeName = document.querySelector('[name="activeTheme"]')?.value || 'vanblog';
-          const values = {};
-          document.querySelectorAll('[data-theme-setting]').forEach((el) => {
-            values[el.getAttribute('data-theme-setting')] = el.type === 'checkbox' ? el.checked : el.value;
+          const themeName = document.querySelector<HTMLInputElement>('[name="activeTheme"]')?.value || 'vanblog';
+          const values: Record<string, unknown> = {};
+          document.querySelectorAll<HTMLInputElement>('[data-theme-setting]').forEach((el) => {
+            const key = el.getAttribute('data-theme-setting');
+            if (key) values[key] = el.type === 'checkbox' ? el.checked : el.value;
           });
           try {
-            status.textContent = '保存中…';
+            if (status) status.textContent = '保存中…';
             const pb = getPb();
-            if (!pb) { status.textContent = '客户端未就绪，请刷新重试'; return; }
+            if (!pb) { if (status) status.textContent = '客户端未就绪，请刷新重试'; return; }
             await pb.vanblog.themes.saveSettings(themeName, values);
-            status.textContent = '已保存（页面缓存约 12s 内刷新）';
-            self.vanblogUI?.toast('已保存', 'success');
-          } catch (err) {
-            status.textContent = '保存失败: ' + (err?.message ?? err);
-            self.vanblogUI?.toast('保存失败: ' + (err?.message ?? err), 'error');
+            if (status) status.textContent = '已保存（页面缓存约 12s 内刷新）';
+            win.vanblogUI?.toast('已保存', 'success');
+          } catch (err: any) {
+            if (status) status.textContent = '保存失败: ' + (err?.message ?? err);
+            win.vanblogUI?.toast('保存失败: ' + (err?.message ?? err), 'error');
           }
         });
       }
@@ -542,23 +543,23 @@ const settingsSchema = themes.find((t) => t.name === currentTheme)?.settings ?? 
       // ── 自定义代码：预拉活资产内容，PUT custom-code（site-custom 受管 pack）──
       // 仅 HTTP 404 视为「当前未配置」（空串）；网络异常或非 2xx/404 保持禁用，
       // 防止预加载未完成或失败时点击保存清空/卸载线上自定义代码。
-      const ccSave = document.getElementById('custom-code-save');
+      const ccSave = document.getElementById('custom-code-save') as HTMLButtonElement | null;
       if (ccSave) {
-        const cssTa = document.getElementById('custom-css');
-        const jsTa = document.getElementById('custom-js');
+        const cssTa = document.getElementById('custom-css') as HTMLTextAreaElement;
+        const jsTa = document.getElementById('custom-js') as HTMLTextAreaElement;
         const ccRetry = document.getElementById('custom-code-retry');
-        const status = document.getElementById('custom-code-status');
+        const status = document.getElementById('custom-code-status') as HTMLElement;
         let ccReady = false;
         let loadSeq = 0;
 
-        async function fetchSlot(url) {
+        const fetchSlot = async (url: string) => {
           const r = await fetch(url);
           if (r.status === 404) return '';
           if (!r.ok) throw new Error(`${url} 返回 HTTP ${r.status}`);
           return r.text();
-        }
+        };
 
-        async function loadCustomCode() {
+        const loadCustomCode = async () => {
           const seq = ++loadSeq;
           ccReady = false;
           cssTa.disabled = true;
@@ -579,7 +580,7 @@ const settingsSchema = themes.find((t) => t.name === currentTheme)?.settings ?? 
             ccSave.disabled = false;
             ccReady = true;
             status.textContent = '';
-          } catch (err) {
+          } catch (err: any) {
             if (seq !== loadSeq) return;
             ccReady = false;
             cssTa.disabled = true;
@@ -588,10 +589,10 @@ const settingsSchema = themes.find((t) => t.name === currentTheme)?.settings ?? 
             if (ccRetry) ccRetry.classList.remove('hidden');
             status.textContent = '加载现有代码失败（已禁用保存以防覆盖线上内容）：' + (err?.message ?? err);
           }
-        }
+        };
 
-        if (ccRetry) ccRetry.addEventListener('click', loadCustomCode);
-        loadCustomCode();
+        if (ccRetry) ccRetry.addEventListener('click', () => { void loadCustomCode(); });
+        void loadCustomCode();
 
         ccSave.addEventListener('click', async () => {
           if (!ccReady) return;
@@ -601,22 +602,22 @@ const settingsSchema = themes.find((t) => t.name === currentTheme)?.settings ?? 
             if (!pb) { status.textContent = '客户端未就绪，请刷新重试'; return; }
             await pb.send('/api/vanblog/custom-code', { method: 'PUT', body: { css: cssTa.value, js: jsTa.value } });
             status.textContent = '已保存（页面缓存约 12s 内刷新）';
-            self.vanblogUI?.toast('已保存', 'success');
-          } catch (err) {
+            (self as any).vanblogUI?.toast('已保存', 'success');
+          } catch (err: any) {
             status.textContent = '保存失败: ' + (err?.message ?? err);
-            self.vanblogUI?.toast('保存失败: ' + (err?.message ?? err), 'error');
+            (self as any).vanblogUI?.toast('保存失败: ' + (err?.message ?? err), 'error');
           }
         });
       }
 
       // ── Submit ──
-      document.getElementById('site-form').addEventListener('submit', async (e) => {
+      document.getElementById('site-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const fd = new FormData(e.target);
+        const fd = new FormData(e.target as HTMLFormElement);
         const provider = fd.get('commentsProvider');
 
         // Build commentsConfig from visible fields
-        let commentsConfig = {};
+        let commentsConfig: Record<string, unknown> = {};
         if (provider === 'artalk') {
           commentsConfig = {
             server: fd.get('artalk_server') || '',
@@ -653,12 +654,12 @@ const settingsSchema = themes.find((t) => t.name === currentTheme)?.settings ?? 
         };
         try {
           const pb = getPb();
-          if (!pb) { self.vanblogUI?.toast('客户端未就绪，请刷新重试', 'error'); return; }
+          if (!pb) { win.vanblogUI?.toast('客户端未就绪，请刷新重试', 'error'); return; }
           await pb.collection('site').update(siteId, data);
           if (saveBtn) saveBtn.textContent = SAVE_LABEL;
-          self.vanblogUI?.toast('已保存', 'success');
-        } catch (err) {
-          self.vanblogUI?.toast('保存失败: ' + err.message, 'error');
+          win.vanblogUI?.toast('已保存', 'success');
+        } catch (err: any) {
+          win.vanblogUI?.toast('保存失败: ' + err.message, 'error');
         }
       });
 
@@ -666,8 +667,8 @@ const settingsSchema = themes.find((t) => t.name === currentTheme)?.settings ?? 
       const manageBtn = document.getElementById('comments-manage-btn');
       if (manageBtn) {
         manageBtn.addEventListener('click', async () => {
-          const server = (document.querySelector('[name="artalk_server"]')?.value || '').replace(/\/+$/, '');
-          if (!server) { self.vanblogUI?.toast('请先填写 Artalk Server 并保存', 'info'); return; }
+          const server = (document.querySelector<HTMLInputElement>('[name="artalk_server"]')?.value || '').replace(/\/+$/, '');
+          if (!server) { win.vanblogUI?.toast('请先填写 Artalk Server 并保存', 'info'); return; }
           const authToken = (getPb() || {}).authStore?.token || '';
           try {
             const tokRes = await fetch('/api/vanblog/comments-sso/token', {
@@ -685,14 +686,14 @@ const settingsSchema = themes.find((t) => t.name === currentTheme)?.settings ?? 
             const login = await exRes.json();
             localStorage.setItem('ArtalkUser', JSON.stringify(login));
             window.open('/', '_blank');
-          } catch (err) {
-            self.vanblogUI?.toast('评论管理登录失败：' + (err.message || err), 'error');
+          } catch (err: any) {
+            win.vanblogUI?.toast('评论管理登录失败：' + (err.message || err), 'error');
           }
         });
       }
 
       // ── 重新加载主题：放入新主题后重扫 Caddy file_server 路由 ──
-      const reloadBtn = document.getElementById('theme-reload-btn');
+      const reloadBtn = document.getElementById('theme-reload-btn') as HTMLButtonElement | null;
       const reloadStatus = document.getElementById('theme-reload-status');
       if (reloadBtn) {
         reloadBtn.addEventListener('click', async () => {
@@ -707,7 +708,7 @@ const settingsSchema = themes.find((t) => t.name === currentTheme)?.settings ?? 
             } else {
               if (reloadStatus) reloadStatus.textContent = '已重新加载 ✓';
             }
-          } catch (err) {
+          } catch (err: any) {
             if (reloadStatus) reloadStatus.textContent = '加载失败：' + (err.message || err);
           } finally {
             reloadBtn.disabled = false;
@@ -715,6 +716,7 @@ const settingsSchema = themes.find((t) => t.name === currentTheme)?.settings ?? 
         });
       }
     }
+    })();
   </script>
 
   <script>
