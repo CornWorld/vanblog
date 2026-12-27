@@ -7,7 +7,7 @@
 //   count=0 表示清空（删全部文章）
 //   --update: upsert(按 pathname slug-<i> 定位)——demo 站已有内容时的非破坏
 //             补充:改写正文(含 HN 评论区块)、补全 tag 分配;不删不重建。
-//   --dry:   与 --update 连用,只打印将做的变更,不写。
+//   --dry:   只打印将做的变更计划，不写入（可单用或与 --update 连用；与 count=0 冲突）。
 //
 // 权限说明:
 //   - categories/tags 创建需要 SUPERUSER token（普通 admin 只有 posts 的创建权）
@@ -159,39 +159,49 @@ function pickTags(art, i, tagIds) {
 async function seed() {
   // --- admin user id (author 字段必须指向真实记录) ---
   // users 列表规则可能收紧到匿名/他人不可见(公开 demo 即如此),此时用
-  // admin token 自身 auth-refresh 拿自己的记录。
+  // admin token 自身 auth-refresh 拿自己的记录。--dry 预览模式严禁发起任何非 GET 请求。
   const me = await api("/api/collections/users/records?perPage=1");
   let adminId = me.json.items?.[0]?.id;
-  if (!adminId) {
+  if (!adminId && !DRY) {
     const refresh = await api("/api/collections/users/auth-refresh", "POST");
     adminId = refresh.json?.record?.id;
   }
-  if (!adminId) throw new Error("no admin user found — run setup first");
-  console.log(`admin: ${adminId}`);
+  if (!adminId && !DRY) throw new Error("no admin user found — run setup first");
+  console.log(`admin: ${adminId || "(dry-run placeholder)"}`);
 
-  // --- categories ---
+  // --- categories (find-first; --dry 只读查询，不发 POST) ---
   const catIds = [];
   for (const c of CATEGORIES) {
-    let r = await apiS("/api/collections/categories/records", "POST", c);
-    if (r.status >= 400) {
-      // maybe exists — find it
-      const f = await apiS(`/api/collections/categories/records?filter=${encodeURIComponent(`name="${c.name}"`)}`);
-      r = { status: 200, json: { id: f.json.items?.[0]?.id } };
+    const f = await apiS(`/api/collections/categories/records?filter=${encodeURIComponent(`name="${c.name}"`)}`);
+    let id = f.json.items?.[0]?.id;
+    if (!id) {
+      if (DRY) {
+        console.log(`[dry] create category ${c.name} (${c.slug})`);
+        id = `dry-cat:${c.slug}`;
+      } else {
+        const r = await apiS("/api/collections/categories/records", "POST", c);
+        id = r.json.id;
+      }
     }
-    catIds.push(r.json.id);
+    catIds.push(id);
   }
   console.log(`categories: ${catIds.length}`);
 
-  // --- tags ---
-  // find-first-then-create:tags.name 无唯一约束,POST 在前会每次重跑都
-  // 复制一批同名记录(线上 demo 实测);先查后建才是幂等。
+  // --- tags (find-first-then-create; --dry 只读查询，不发 POST) ---
+  // tags.name 无唯一约束,POST 在前会每次重跑都复制一批同名记录(线上 demo 实测);
+  // 先查后建才是幂等。
   const tagIds = {};
   for (const t of TAG_POOL) {
     const f = await apiS(`/api/collections/tags/records?filter=${encodeURIComponent(`name="${t}"`)}`);
     let id = f.json.items?.[0]?.id;
     if (!id) {
-      const r = await apiS("/api/collections/tags/records", "POST", { name: t, slug: t });
-      id = r.json.id;
+      if (DRY) {
+        console.log(`[dry] create tag ${t}`);
+        id = `dry-tag:${t}`;
+      } else {
+        const r = await apiS("/api/collections/tags/records", "POST", { name: t, slug: t });
+        id = r.json.id;
+      }
     }
     tagIds[t] = id;
   }
@@ -238,6 +248,10 @@ async function seed() {
       // 补充路径:改写正文(带评论区块)/补 tag,不重建站点。
       const f = await api(`/api/collections/posts/records?filter=${encodeURIComponent(`pathname="${pathname}"`)}`);
       const existing = f.json.items?.[0];
+      if (DRY) {
+        console.log(`[dry] ${existing ? "patch" : "create"} ${pathname} (${content.length} chars, tags=${tags.length})`);
+        continue;
+      }
       r = existing
         ? await api(`/api/collections/posts/records/${existing.id}`, "PATCH", { content, tags, category: catIds[catIdx] })
         : await api("/api/collections/posts/records", "POST", payload);
@@ -245,11 +259,11 @@ async function seed() {
         // 关联字段被规则拒绝时退化为纯正文更新(评论区块仍在)
         r = await api(`/api/collections/posts/records/${existing.id}`, "PATCH", { content });
       }
+    } else {
       if (DRY) {
-        console.log(`[dry] ${existing ? "patch" : "create"} ${pathname} (${content.length} chars, tags=${tags.length})`);
+        console.log(`[dry] create ${pathname} (${content.length} chars, tags=${tags.length})`);
         continue;
       }
-    } else {
       r = await api("/api/collections/posts/records", "POST", payload);
       if (r.status >= 400) {
         // validation hook may reject category/tags 关联 —— 降级为最小 payload 重试
@@ -268,6 +282,10 @@ async function seed() {
       await sleep(50);
     }
   }
+  if (DRY) {
+    console.log(`dry run complete (${COUNT} posts planned, 0 written)`);
+    return;
+  }
   console.log(`\r  posts: ${created}/${COUNT} created          `);
 
   // verify
@@ -280,12 +298,18 @@ async function seed() {
 // ---------------------------------------------------------------------------
 
 // --update:upsert 语义(按 pathname 定位,demo 站非破坏补充);
-// --dry:与 --update 连用,只打印将做的变更。注意 --update 幂等:正文由
-// 语料确定性重建(带评论区块),重复跑产出一致,只有内容真变了才 PATCH。
+// --dry:只打印将做的变更，不执行任何写入；与 count=0(清库)互斥。
 const UPDATE = process.argv.includes("--update");
 const DRY = process.argv.includes("--dry");
 
+if (Number.isNaN(COUNT) || COUNT < 0) {
+  throw new Error(`invalid count: ${process.argv[5]}`);
+}
+
 if (COUNT === 0) {
+  if (DRY || UPDATE) {
+    throw new Error("count=0 (wipe) cannot be combined with --dry or --update");
+  }
   console.log("wiping...");
   await wipe();
 } else {
