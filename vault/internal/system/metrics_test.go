@@ -1,8 +1,18 @@
 package system
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"runtime/debug"
 	"testing"
+	"time"
+
+	_ "github.com/cornworld/vanblog/pb_migrations"
+	"github.com/pocketbase/pocketbase"
+	"github.com/pocketbase/pocketbase/core"
 )
 
 // currentGCPercent reads the GC target percent via a round-trip, restoring it
@@ -51,5 +61,62 @@ func TestNewMetricsCollectorPreservesGCPercent(t *testing.T) {
 	}
 	if after := currentGCPercent(); after != before {
 		t.Fatalf("constructor changed GC percent: before=%d after=%d", before, after)
+	}
+}
+
+// TestHandleMetricsCrossDayOrder guards CORN-17 #40: yesterday's samples must
+// precede today's samples so slicing the trailing `limit` returns today's newest
+// entries instead of yesterday's.
+func TestHandleMetricsCrossDayOrder(t *testing.T) {
+	tmpDir := t.TempDir()
+	app := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: tmpDir})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatalf("Bootstrap: %v", err)
+	}
+	if err := app.RunAppMigrations(); err != nil {
+		t.Fatalf("Migrations: %v", err)
+	}
+
+	now := time.Now().UTC()
+	yestFile := filepath.Join(app.DataDir(), metricsFilePrefix+now.AddDate(0, 0, -1).Format(metricsDateFormat)+metricsFileSuffix)
+	todayFile := filepath.Join(app.DataDir(), metricsFilePrefix+now.Format(metricsDateFormat)+metricsFileSuffix)
+
+	writeSamples := func(path string, events ...string) {
+		var lines []byte
+		for _, ev := range events {
+			b, _ := json.Marshal(sample{Event: ev})
+			lines = append(lines, b...)
+			lines = append(lines, '\n')
+		}
+		if err := os.WriteFile(path, lines, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeSamples(yestFile, "yest-1", "yest-2", "yest-3")
+	writeSamples(todayFile, "today-1", "today-2")
+
+	usersCol, _ := app.FindCollectionByNameOrId("users")
+	adminUser := core.NewRecord(usersCol)
+	adminUser.Set("role", "admin")
+
+	mgr := &Manager{app: app, collector: newMetricsCollector(app)}
+	rec := httptest.NewRecorder()
+	ev := &core.RequestEvent{
+		App:      app,
+		Auth:     adminUser,
+		Request:  httptest.NewRequest(http.MethodGet, "/api/vanblog/system/metrics?limit=2", nil),
+		Response: rec,
+	}
+	if err := mgr.handleMetrics(ev); err != nil {
+		t.Fatalf("handleMetrics: %v", err)
+	}
+	var resp struct {
+		Samples []sample `json:"samples"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(resp.Samples) != 2 || resp.Samples[0].Event != "today-1" || resp.Samples[1].Event != "today-2" {
+		t.Fatalf("samples = %+v, want [today-1, today-2]", resp.Samples)
 	}
 }

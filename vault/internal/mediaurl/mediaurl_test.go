@@ -20,6 +20,18 @@ func TestExtractAPIFilePaths(t *testing.T) {
 	}
 }
 
+func TestExtractAPIFilePaths_StripsQueryAndFragment(t *testing.T) {
+	content := `<img src="/api/files/col1/rec1/pic.png?thumb=300x0">` +
+		`![](https://old.example/api/files/col1/rec1/pic.png#section)` +
+		`<img src="/api/files/col1/rec2/other.jpg?download=1">`
+
+	got := ExtractAPIFilePaths(content)
+	want := []string{"col1/rec1/pic.png", "col1/rec2/other.jpg"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ExtractAPIFilePaths = %v, want %v", got, want)
+	}
+}
+
 func TestExtractAPIFilePaths_Deduplicated(t *testing.T) {
 	content := `<img src="/api/files/x/y/a.png"><img src="/api/files/x/y/a.png">`
 	got := ExtractAPIFilePaths(content)

@@ -1,6 +1,7 @@
 package article
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -72,5 +73,30 @@ func TestSearchRanksTitleMatchesBeforeBodyMatchesAndExcludesProtected(t *testing
 	empty, err := mgr.Search("   ", 10)
 	if err != nil || len(empty) != 0 {
 		t.Fatalf("blank query: got len=%d err=%v, want 0 nil", len(empty), err)
+	}
+}
+
+// TestSearchTitleMatchNotCrowdedOutByNewerBodyMatches guards CORN-17 #35:
+// an older post whose title matches must still rank first even when more than
+// `limit` newer posts match only in body content.
+func TestSearchTitleMatchNotCrowdedOutByNewerBodyMatches(t *testing.T) {
+	app := setupApp(t)
+	mgr := New(app)
+
+	createPost(t, app, "Go Runtime Deep Dive", "generic body", "published", "/old-title-hit")
+	time.Sleep(15 * time.Millisecond)
+	for i := 0; i < 5; i++ {
+		createPost(t, app, fmt.Sprintf("Unrelated %d", i), "mentions Go Runtime in body", "published", fmt.Sprintf("/new-body-%d", i))
+	}
+
+	hits, err := mgr.Search("Go Runtime", 3)
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(hits) != 3 {
+		t.Fatalf("got %d hits, want 3", len(hits))
+	}
+	if hits[0].Path != "/old-title-hit" {
+		t.Fatalf("older title hit crowded out: first hit = %+v", hits[0])
 	}
 }

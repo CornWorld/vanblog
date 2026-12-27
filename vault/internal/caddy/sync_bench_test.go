@@ -13,7 +13,10 @@ func buildBenchOpts(b *testing.B, themeCount int) BuildOpts {
 	b.Helper()
 	themesDir := b.TempDir()
 	for i := 0; i < themeCount; i++ {
-		_ = os.MkdirAll(filepath.Join(themesDir, fmt.Sprintf("theme%d", i), "dist", "client"), 0o755)
+		name := fmt.Sprintf("theme%d", i)
+		_ = os.MkdirAll(filepath.Join(themesDir, name, "dist", "client"), 0o755)
+		_ = os.MkdirAll(filepath.Join(themesDir, name, "dist", "server"), 0o755)
+		_ = os.WriteFile(filepath.Join(themesDir, name, "dist", "server", "entry.mjs"), []byte("export default {};"), 0o644)
 	}
 	return BuildOpts{ThemesDir: themesDir, AdminDistDir: filepath.Join(themesDir, "no-admin")}
 }

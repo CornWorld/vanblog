@@ -364,6 +364,10 @@ func main() {
 		// exempt prefix (e.g. custom /api/vanblog/* handler) bypasses the
 		// gate too — pathological; hooks live in pb_hooks and use pb's own
 		// APIs, not custom routes.
+		if hooksPool <= 0 {
+			slog.Warn("[vanblog] non-positive hooksPool coerced to default", "requested", hooksPool, "effective", 64)
+			hooksPool = 64
+		}
 		hookSem := make(chan struct{}, hooksPool)
 		gateExemptPrefixes := []string{
 			"/api/vanblog/", "/api/hooks/",

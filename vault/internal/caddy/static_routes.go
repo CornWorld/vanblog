@@ -66,7 +66,7 @@ func buildStaticRoutes(opts BuildOpts) []caddyadmin.Route {
 				continue
 			}
 			client := filepath.Join(root, e.Name(), "dist", "client")
-			if !dirExists(client) {
+			if !dirExists(client) || !fileExists(filepath.Join(root, e.Name(), "dist", "server", "entry.mjs")) {
 				continue
 			}
 			// User dir is iterated after builtin, so a colliding user theme
@@ -147,4 +147,9 @@ func staticFileRoute(id, matchPath, clientDir, stripPrefix, cacheControl string)
 func dirExists(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && st.IsDir()
+}
+
+func fileExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir()
 }

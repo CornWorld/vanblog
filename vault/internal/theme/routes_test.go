@@ -1,9 +1,18 @@
 package theme
 
 import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
+
+	_ "github.com/cornworld/vanblog/pb_migrations"
+	"github.com/pocketbase/pocketbase"
+	"github.com/pocketbase/pocketbase/core"
 )
 
 // writeThemeMeta creates a runnable theme dir (theme.json + dist/server/
@@ -97,5 +106,67 @@ func TestResolveDir_PartialUserDoesNotShadowBuiltin(t *testing.T) {
 	}
 	if got := ResolveDir("custom"); got != "" {
 		t.Errorf("custom: partial user-only theme must not resolve; want empty, got %s", got)
+	}
+}
+
+// TestSaveThemeSettings_ConcurrentPartialUpdatesPreserved guards CORN-17 #41:
+// two concurrent admin PUTs updating different keys must preserve both keys.
+func TestSaveThemeSettings_ConcurrentPartialUpdatesPreserved(t *testing.T) {
+	tmpDir := t.TempDir()
+	app := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: tmpDir})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatalf("Bootstrap: %v", err)
+	}
+	if err := app.RunAppMigrations(); err != nil {
+		t.Fatalf("Migrations: %v", err)
+	}
+
+	themesDir := t.TempDir()
+	themeRoot := filepath.Join(themesDir, "demo")
+	if err := os.MkdirAll(filepath.Join(themeRoot, "dist", "server"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(themeRoot, "dist", "server", "entry.mjs"), []byte("export {};"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	themeJSON := `{"name":"demo","settings":{"keyA":{"type":"string","default":""},"keyB":{"type":"string","default":""}}}`
+	if err := os.WriteFile(filepath.Join(themeRoot, "theme.json"), []byte(themeJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VANBLOG_THEMES_DIR", themesDir)
+	t.Setenv("VANBLOG_THEMES_BUILTIN_DIR", t.TempDir())
+
+	usersCol, _ := app.FindCollectionByNameOrId("users")
+	adminUser := core.NewRecord(usersCol)
+	adminUser.Set("role", "admin")
+
+	put := func(body map[string]any) error {
+		raw, _ := json.Marshal(map[string]any{"values": body})
+		req := httptest.NewRequest(http.MethodPut, "/api/vanblog/theme-settings/demo", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		req.SetPathValue("theme", "demo")
+		ev := &core.RequestEvent{App: app, Auth: adminUser, Request: req, Response: httptest.NewRecorder()}
+		return handleSaveThemeSettings(ev)
+	}
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 2)
+	wg.Add(2)
+	go func() { defer wg.Done(); errs <- put(map[string]any{"keyA": "valA"}) }()
+	go func() { defer wg.Done(); errs <- put(map[string]any{"keyB": "valB"}) }()
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent save failed: %v", err)
+		}
+	}
+
+	got, err := storedSettingsValues(app, "demo")
+	if err != nil {
+		t.Fatalf("storedSettingsValues: %v", err)
+	}
+	if got["keyA"] != "valA" || got["keyB"] != "valB" {
+		t.Fatalf("concurrent update lost a key: got %+v, want keyA=valA & keyB=valB", got)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/cornworld/vanblog/internal/audit"
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 )
@@ -233,33 +234,50 @@ func (m *Manager) Search(query string, limit int) ([]SearchResult, error) {
 		limit = 100
 	}
 
-	// Search in title and content using OR (FindPublicPosts excludes drafts,
-	// deleted, private, and password-protected posts).
-	records, err := FindPublicPosts(m.app, "title~{:query} || content~{:query}",
+	// Query title matches first so newer body-only matches can never crowd out
+	// older exact/title hits before the limit cap is applied.
+	titleRecords, err := FindPublicPosts(m.app, "title~{:query}",
 		"-created", limit, 0, dbx.Params{"query": query})
 	if err != nil {
-		return nil, fmt.Errorf("article: search query failed: %w", err)
+		return nil, fmt.Errorf("article: search title query failed: %w", err)
 	}
 
-	qLower := strings.ToLower(query)
-	titleMatches := make([]SearchResult, 0, len(records))
-	bodyMatches := make([]SearchResult, 0, len(records))
-	for _, r := range records {
-		title := r.GetString("title")
-		hit := SearchResult{
+	results := make([]SearchResult, 0, limit)
+	seen := make(map[string]struct{}, len(titleRecords))
+	toHit := func(r *core.Record) SearchResult {
+		return SearchResult{
 			ID:        r.Id,
-			Title:     title,
+			Title:     r.GetString("title"),
 			Path:      r.GetString("pathname"),
 			Summary:   buildSearchSnippet(r.GetString("content"), query, searchSnippetMaxRunes),
 			CreatedAt: r.GetDateTime("created").Time().Format("2006-01-02"),
 		}
-		if strings.Contains(strings.ToLower(title), qLower) {
-			titleMatches = append(titleMatches, hit)
-		} else {
-			bodyMatches = append(bodyMatches, hit)
+	}
+	for _, r := range titleRecords {
+		seen[r.Id] = struct{}{}
+		results = append(results, toHit(r))
+	}
+	if len(results) >= limit {
+		return results[:limit], nil
+	}
+
+	// Fill remaining slots with deduplicated content matches.
+	bodyRecords, err := FindPublicPosts(m.app, "content~{:query}",
+		"-created", limit+len(seen), 0, dbx.Params{"query": query})
+	if err != nil {
+		return nil, fmt.Errorf("article: search content query failed: %w", err)
+	}
+	for _, r := range bodyRecords {
+		if _, dup := seen[r.Id]; dup {
+			continue
+		}
+		seen[r.Id] = struct{}{}
+		results = append(results, toHit(r))
+		if len(results) >= limit {
+			break
 		}
 	}
-	return append(titleMatches, bodyMatches...), nil
+	return results, nil
 }
 
 // Publish changes a post's status from draft to published.
@@ -381,19 +399,24 @@ func (m *Manager) handleRestoreEndpoint(e *core.RequestEvent) error {
 // canDeletePosts (admin or article:delete) rather than canManagePosts
 // because of the destructive nature.
 func (m *Manager) Purge(postID string) error {
+	_, err := m.purgeRecord(postID)
+	return err
+}
+
+func (m *Manager) purgeRecord(postID string) (*core.Record, error) {
 	post, err := m.app.FindRecordById("posts", postID)
 	if err != nil {
-		return fmt.Errorf("article: post not found: %w", err)
+		return nil, fmt.Errorf("article: post not found: %w", err)
 	}
 	if !post.GetBool("deleted") {
 		// Force callers through /admin/trash → purge to avoid accidentally
 		// hard-deleting an active post. They must soft-delete first.
-		return fmt.Errorf("article: post %s is not deleted; soft-delete first", postID)
+		return nil, fmt.Errorf("article: post %s is not deleted; soft-delete first", postID)
 	}
 	if err := m.app.Delete(post); err != nil {
-		return fmt.Errorf("article: purge failed: %w", err)
+		return nil, fmt.Errorf("article: purge failed: %w", err)
 	}
-	return nil
+	return post, nil
 }
 
 func (m *Manager) handlePurgeEndpoint(e *core.RequestEvent) error {
@@ -406,7 +429,8 @@ func (m *Manager) handlePurgeEndpoint(e *core.RequestEvent) error {
 		return e.BadRequestError("missing path parameter {id}", "")
 	}
 
-	if err := m.Purge(id); err != nil {
+	post, err := m.purgeRecord(id)
+	if err != nil {
 		if strings.Contains(err.Error(), "is not deleted") {
 			return e.BadRequestError(err.Error(), "")
 		}
@@ -415,6 +439,7 @@ func (m *Manager) handlePurgeEndpoint(e *core.RequestEvent) error {
 		}
 		return e.JSON(http.StatusInternalServerError, err.Error())
 	}
+	audit.RecordDelete(m.app, e, "posts", post)
 	goRevalidate(m.app, []string{"posts", "feed"})
 
 	return e.JSON(http.StatusOK, map[string]any{"ok": true, "id": id})

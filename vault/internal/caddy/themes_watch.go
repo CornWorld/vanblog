@@ -179,7 +179,8 @@ func (tw *themeWatcher) triggerResync() {
 	}()
 }
 
-// reconcile ensures every theme subdir is being watched. Self-healing: themes
+// reconcile ensures every theme subdir (and its dist/ + dist/server/ subdirs
+// once present) is being watched. Self-healing: themes or staged build dirs
 // added while the watcher was idle get picked up on the next event.
 func (tw *themeWatcher) reconcile() {
 	entries, err := os.ReadDir(tw.themesDir)
@@ -188,19 +189,25 @@ func (tw *themeWatcher) reconcile() {
 		return
 	}
 	watched := tw.watcher.WatchList()
+	addWatch := func(p string) {
+		if !dirExists(p) || slices.Contains(watched, p) {
+			return
+		}
+		if err := tw.watcher.Add(p); err != nil {
+			throttledSlogWarn.Warn("watchAdd", "cannot watch theme subdir", "dir", p, "err", err)
+		} else {
+			watched = append(watched, p)
+			slog.Debug("[caddy] theme watcher: watching", "dir", p)
+		}
+	}
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
 		}
-		path := filepath.Join(tw.themesDir, e.Name())
-		if slices.Contains(watched, path) {
-			continue
-		}
-		if err := tw.watcher.Add(path); err != nil {
-			throttledSlogWarn.Warn("watchAdd", "cannot watch theme subdir", "dir", path, "err", err)
-		} else {
-			slog.Debug("[caddy] theme watcher: watching", "dir", path)
-		}
+		base := filepath.Join(tw.themesDir, e.Name())
+		addWatch(base)
+		addWatch(filepath.Join(base, "dist"))
+		addWatch(filepath.Join(base, "dist", "server"))
 	}
 }
 

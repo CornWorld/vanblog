@@ -75,10 +75,11 @@ func configContainsRoute(m *mockAdmin, routeID string) bool {
 	return false
 }
 
-// writeThemeDir creates a theme folder with a built dist/client (the shape
-// buildStaticRoutes keys on).
+// writeThemeDir creates a runnable theme folder (dist/client + dist/server/entry.mjs).
 func writeThemeDir(root, name string) {
 	_ = os.MkdirAll(filepath.Join(root, name, "dist", "client"), 0o755)
+	_ = os.MkdirAll(filepath.Join(root, name, "dist", "server"), 0o755)
+	_ = os.WriteFile(filepath.Join(root, name, "dist", "server", "entry.mjs"), []byte("export default {};"), 0o644)
 }
 
 // newWatchTest wires a Service with a running actor worker + theme watcher on a
@@ -235,13 +236,29 @@ func TestThemeWatcher_StagedInstallSettlesWithRoute(t *testing.T) {
 		t.Fatal("route emitted before dist/client existed")
 	}
 
-	// Stage 2: dist/client appears → the watcher (reconcile + resync) picks it
-	// up and the route appears. This is the realistic staged-install path.
+	// Stage 2: dist/client appears without dist/server/entry.mjs → still an
+	// incomplete/non-runnable theme (CORN-17 #42), so no route yet.
 	_ = os.MkdirAll(filepath.Join(themesDir, "staged", "dist", "client"), 0o755)
+	if !waitFor(t, 5*time.Second, func() bool {
+		m.mu.Lock()
+		calls := m.loadCalls
+		m.mu.Unlock()
+		return calls > 1
+	}) {
+		t.Fatal("no resync after dist/client appeared")
+	}
+	if configContainsRoute(m, "vanblog-theme-staged-ssr") {
+		t.Fatal("route emitted before dist/server/entry.mjs existed")
+	}
+
+	// Stage 3: dist/server/entry.mjs lands → theme is now runnable, and the
+	// watcher (reconcile + resync) picks it up and emits the route.
+	_ = os.MkdirAll(filepath.Join(themesDir, "staged", "dist", "server"), 0o755)
+	_ = os.WriteFile(filepath.Join(themesDir, "staged", "dist", "server", "entry.mjs"), []byte("export default {};"), 0o644)
 	if !waitFor(t, 5*time.Second, func() bool {
 		return configContainsRoute(m, "vanblog-theme-staged-ssr")
 	}) {
-		t.Fatal("route not emitted after dist/client appeared in a later stage")
+		t.Fatal("route not emitted after dist/server/entry.mjs appeared in a later stage")
 	}
 }
 
