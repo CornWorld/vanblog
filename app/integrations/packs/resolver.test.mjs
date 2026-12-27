@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
+import { resolveSafePackStaticFile } from './index.mjs';
 import { discoverPacks, loadPackMetadata, mergeLocalPacks, resolvePublicPages } from './resolver.mjs';
+import { REPO_ROOT } from '../../../scripts/lib/js/common.mjs';
 
 const bookmark = { pack: 'bookmarks', page: 'index', entrypoint: '/tmp/bookmarks/index.astro' };
 const tempDirs = [];
@@ -353,4 +355,25 @@ test('mergeLocalPacks handles a single local pack without errors', () => {
   writePack(localRoot, 'alpha');
   const builtins = discoverPacks(localRoot);
   assert.doesNotThrow(() => mergeLocalPacks(builtins, localRoot));
+});
+
+test('CORN-17 #56: resolveSafePackStaticFile contains nested files and rejects traversal/sibling escape', () => {
+  const root = fixtureRoot();
+  const frontendDir = join(root, 'frontend');
+  mkdirSync(join(frontendDir, 'widget'), { recursive: true });
+
+  assert.equal(
+    resolveSafePackStaticFile(frontendDir, 'widget/autoload.js'),
+    resolve(frontendDir, 'widget/autoload.js'),
+  );
+  assert.equal(resolveSafePackStaticFile(frontendDir, '../secret.txt'), null);
+  assert.equal(resolveSafePackStaticFile(frontendDir, 'widget/../../secret.txt'), null);
+  assert.equal(resolveSafePackStaticFile(frontendDir, '../frontend-evil/x.js'), null);
+  assert.equal(resolveSafePackStaticFile(frontendDir, '/etc/passwd'), null);
+  assert.equal(resolveSafePackStaticFile(frontendDir, ''), null);
+});
+
+test('CORN-17 #73: scripts/lib/js/common.mjs REPO_ROOT resolves real repo root via fileURLToPath', () => {
+  assert.equal(existsSync(join(REPO_ROOT, 'package.json')), true);
+  assert.equal(existsSync(join(REPO_ROOT, 'scripts', 'lib', 'js', 'common.mjs')), true);
 });

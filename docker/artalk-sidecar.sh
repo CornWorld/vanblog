@@ -16,7 +16,7 @@ ARTALK_PID=""
 artalk_start() {
   command -v artalk >/dev/null 2>&1 || return 0
 
-  COMMENTS_PROVIDER=$(wget -q -O - -T 2 "http://127.0.0.1:8090/api/vanblog/runtime/comments" 2>/dev/null || echo '{"provider":"disabled"}')
+  COMMENTS_PROVIDER=$(wget -q -O - -T 2 "${PB_LOCAL_URL:-http://127.0.0.1:8090}/api/vanblog/runtime/comments" 2>/dev/null || echo '{"provider":"disabled"}')
   case "$COMMENTS_PROVIDER" in
     *'"provider":"artalk"'*)
       echo "[vanblog] starting bundled Artalk (port 23366)..."

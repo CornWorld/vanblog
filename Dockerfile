@@ -197,8 +197,9 @@ COPY hooks/ /build/hooks/
 COPY docker/bootstrap.json /etc/caddy/bootstrap.json
 COPY docker/bootstrap-http-only.json /etc/caddy/bootstrap-http-only.json
 
-# Copy entrypoint (+ the bundled-Artalk sidecar script both entrypoints source)
+# Copy entrypoint (+ shared helpers and bundled-Artalk sidecar script both entrypoints source)
 COPY docker/entrypoint.prod.sh /entrypoint.sh
+COPY docker/entrypoint.common.sh /usr/local/lib/vanblog/entrypoint.common.sh
 COPY docker/artalk-sidecar.sh /usr/local/lib/vanblog/artalk-sidecar.sh
 RUN chmod +x /entrypoint.sh
 
