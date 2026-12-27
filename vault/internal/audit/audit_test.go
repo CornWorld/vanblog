@@ -15,6 +15,7 @@ package audit
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	_ "github.com/cornworld/vanblog/pb_migrations" // 注册 Go 迁移,否则库里没有 collections
@@ -380,5 +381,39 @@ func TestOpsFailedWritesFailureRow(t *testing.T) {
 	}
 	if rows[0].GetString("actor") != "" {
 		t.Fatalf("actor = %q, want empty (system)", rows[0].GetString("actor"))
+	}
+}
+
+// TestRecordDeleteAuditsCustomEndpoint verifies CORN-17 #49: custom Go delete
+// endpoints that call app.Delete directly still write a standard audit row.
+func TestRecordDeleteAuditsCustomEndpoint(t *testing.T) {
+	app, admin := newTestApp(t)
+	col, err := app.FindCollectionByNameOrId("tags")
+	if err != nil {
+		t.Fatalf("tags collection: %v", err)
+	}
+	tag := core.NewRecord(col)
+	tag.Set("name", "custom-deleted")
+	if err := app.Save(tag); err != nil {
+		t.Fatalf("save tag: %v", err)
+	}
+
+	ev := &core.RequestEvent{
+		App:      app,
+		Auth:     admin,
+		Request:  httptest.NewRequest("DELETE", "/api/vanblog/tags/"+tag.Id, nil),
+		Response: httptest.NewRecorder(),
+	}
+	RecordDelete(app, ev, "tags", tag)
+
+	rows := auditRows(t, app, "tag.delete")
+	if len(rows) != 1 {
+		t.Fatalf("tag.delete rows = %d, want 1", len(rows))
+	}
+	if rows[0].GetString("actor") != admin.Id {
+		t.Fatalf("actor = %q, want %q", rows[0].GetString("actor"), admin.Id)
+	}
+	if !strings.Contains(rows[0].GetString("target"), "custom-deleted") {
+		t.Fatalf("target = %q, want to include tag name", rows[0].GetString("target"))
 	}
 }

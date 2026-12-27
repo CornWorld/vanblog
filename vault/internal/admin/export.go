@@ -6,13 +6,22 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
+	"os"
 	"path"
+	"slices"
+	"strconv"
 
 	"github.com/cornworld/vanblog/internal/mediaurl"
 	"github.com/cornworld/vanblog/internal/migrationschema"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/filesystem"
 )
+
+type missingExportImage struct {
+	Path  string `json:"path"`
+	Error string `json:"error"`
+}
 
 // handleExportPost returns a single post + its internal images as a zip.
 //
@@ -41,28 +50,13 @@ func (m *Manager) handleExportPost(e *core.RequestEvent) error {
 	ep := buildExportPost(m.app, post)
 	imagePaths := mediaurl.ExtractAPIFilePaths(post.GetString("content"))
 
-	e.Response.Header().Set("Content-Type", "application/zip")
-	e.Response.Header().Set("Content-Disposition",
-		fmt.Sprintf(`attachment; filename="post_%s.zip"`, postID))
-
-	zw := zip.NewWriter(e.Response)
-	defer zw.Close()
-
-	writeZipJSON(zw, "post.json", ep)
-
-	fsys, err := m.app.NewFilesystem()
-	if err != nil {
-		slog.Warn("[export] filesystem init failed", "err", err)
-	} else {
-		defer fsys.Close()
-		for _, imgPath := range imagePaths {
-			if err := writeZipFileFromFS(zw, fsys, imgPath); err != nil {
-				slog.Warn("[export] failed to include image", "path", imgPath, "err", err)
-			}
-		}
-	}
-
-	return nil
+	return m.serveExportZip(
+		e,
+		fmt.Sprintf("post_%s.zip", postID),
+		"post.json",
+		ep,
+		imagePaths,
+	)
 }
 
 // handleExportAll exports every non-deleted post + all referenced internal
@@ -78,38 +72,99 @@ func (m *Manager) handleExportAll(e *core.RequestEvent) error {
 		return e.InternalServerError("failed to query posts", "")
 	}
 
-	e.Response.Header().Set("Content-Type", "application/zip")
-	e.Response.Header().Set("Content-Disposition",
-		`attachment; filename="vanblog_export.zip"`)
-
-	zw := zip.NewWriter(e.Response)
-	defer zw.Close()
-
-	allImagePaths := make(map[string]bool)
+	seenImages := make(map[string]struct{})
+	allImagePaths := make([]string, 0)
 	exportPosts := make([]migrationschema.Post, 0, len(posts))
 	for _, p := range posts {
 		ep := buildExportPost(m.app, p)
 		exportPosts = append(exportPosts, ep)
 		for _, imgPath := range mediaurl.ExtractAPIFilePaths(p.GetString("content")) {
-			allImagePaths[imgPath] = true
+			if _, ok := seenImages[imgPath]; !ok {
+				seenImages[imgPath] = struct{}{}
+				allImagePaths = append(allImagePaths, imgPath)
+			}
 		}
 	}
+	slices.Sort(allImagePaths)
 
-	writeZipJSON(zw, "posts.json", exportPosts)
+	return m.serveExportZip(e, "vanblog_export.zip", "posts.json", exportPosts, allImagePaths)
+}
 
-	fsys, err := m.app.NewFilesystem()
+// serveExportZip builds and closes the complete ZIP archive in a temp file
+// BEFORE sending HTTP 200 so archive/JSON/filesystem errors return 500 instead
+// of a silently truncated 200 download. Individual unreadable image assets are
+// never written as truncated entries; they are recorded in missing_images.json
+// and flagged via X-Vanblog-Export-Missing-Images.
+func (m *Manager) serveExportZip(
+	e *core.RequestEvent,
+	downloadName string,
+	jsonFilename string,
+	payload any,
+	imagePaths []string,
+) error {
+	tmpFile, err := os.CreateTemp("", "vanblog-export-*.zip")
 	if err != nil {
-		slog.Warn("[export] filesystem init failed", "err", err)
-	} else {
+		return e.InternalServerError("failed to create export archive", err)
+	}
+	tmpPath := tmpFile.Name()
+	defer os.Remove(tmpPath)
+
+	zw := zip.NewWriter(tmpFile)
+	if err := writeZipJSON(zw, jsonFilename, payload); err != nil {
+		_ = zw.Close()
+		_ = tmpFile.Close()
+		return e.InternalServerError("failed to write export metadata", err)
+	}
+
+	var missing []missingExportImage
+	if len(imagePaths) > 0 {
+		fsys, err := m.app.NewFilesystem()
+		if err != nil {
+			_ = zw.Close()
+			_ = tmpFile.Close()
+			return e.InternalServerError("failed to initialize media storage for export", err)
+		}
 		defer fsys.Close()
-		for imgPath := range allImagePaths {
+		for _, imgPath := range imagePaths {
 			if err := writeZipFileFromFS(zw, fsys, imgPath); err != nil {
 				slog.Warn("[export] failed to include image", "path", imgPath, "err", err)
+				missing = append(missing, missingExportImage{Path: imgPath, Error: err.Error()})
 			}
 		}
 	}
 
-	return nil
+	if len(missing) > 0 {
+		if err := writeZipJSON(zw, "missing_images.json", missing); err != nil {
+			_ = zw.Close()
+			_ = tmpFile.Close()
+			return e.InternalServerError("failed to write missing image manifest", err)
+		}
+	}
+
+	if err := zw.Close(); err != nil {
+		_ = tmpFile.Close()
+		return e.InternalServerError("failed to finalize export archive", err)
+	}
+	info, err := tmpFile.Stat()
+	if err != nil {
+		_ = tmpFile.Close()
+		return e.InternalServerError("failed to stat export archive", err)
+	}
+	if _, err := tmpFile.Seek(0, io.SeekStart); err != nil {
+		_ = tmpFile.Close()
+		return e.InternalServerError("failed to rewind export archive", err)
+	}
+	defer tmpFile.Close()
+
+	e.Response.Header().Set("Content-Type", "application/zip")
+	e.Response.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, downloadName))
+	e.Response.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
+	if len(missing) > 0 {
+		e.Response.Header().Set("X-Vanblog-Export-Missing-Images", strconv.Itoa(len(missing)))
+	}
+	e.Response.WriteHeader(http.StatusOK)
+	_, err = io.Copy(e.Response, tmpFile)
+	return err
 }
 
 // buildExportPost resolves category/tag IDs to names and builds the export shape.
@@ -126,6 +181,11 @@ func buildExportPost(app core.App, post *core.Record) migrationschema.Post {
 		Copyright: post.GetString("copyright"),
 		Created:   post.GetString("created"),
 		Updated:   post.GetString("updated"),
+	}
+
+	var meta map[string]any
+	if err := post.UnmarshalJSONField("meta", &meta); err == nil && len(meta) > 0 {
+		ep.Meta = meta
 	}
 
 	if catID := post.GetString("category"); catID != "" {
@@ -145,36 +205,38 @@ func buildExportPost(app core.App, post *core.Record) migrationschema.Post {
 }
 
 // writeZipJSON marshals v as JSON and writes it to the zip under filename.
-func writeZipJSON(zw *zip.Writer, filename string, v any) {
+func writeZipJSON(zw *zip.Writer, filename string, v any) error {
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
-		slog.Warn("[export] JSON marshal failed", "file", filename, "err", err)
-		return
+		return err
 	}
 	w, err := zw.Create(filename)
 	if err != nil {
-		slog.Warn("[export] zip create failed", "file", filename, "err", err)
-		return
+		return err
 	}
-	if _, err := w.Write(data); err != nil {
-		slog.Warn("[export] zip write failed", "file", filename, "err", err)
-	}
+	_, err = w.Write(data)
+	return err
 }
 
-// writeZipFileFromFS reads a file from pb's filesystem and adds it to the zip.
-// srcPath is the pb filesystem path: {collectionId}/{recordId}/{filename}
+// writeZipFileFromFS reads a complete file from pb's filesystem before creating
+// the zip entry so mid-read I/O failures never leave a truncated entry inside
+// the archive. srcPath is the pb filesystem path: {collectionId}/{recordId}/{filename}.
 func writeZipFileFromFS(zw *zip.Writer, fsys *filesystem.System, srcPath string) error {
 	r, err := fsys.GetReader(srcPath)
 	if err != nil {
 		return err
 	}
-	defer r.Close()
+	data, err := io.ReadAll(r)
+	_ = r.Close()
+	if err != nil {
+		return err
+	}
 
 	w, err := zw.Create(path.Join("images", srcPath))
 	if err != nil {
 		return err
 	}
 
-	_, err = io.Copy(w, r)
+	_, err = w.Write(data)
 	return err
 }

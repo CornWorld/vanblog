@@ -3,6 +3,7 @@ package media
 import (
 	"net/http"
 
+	"github.com/cornworld/vanblog/internal/audit"
 	"github.com/pocketbase/pocketbase/core"
 )
 
@@ -46,6 +47,7 @@ func (m *Manager) handleDelete(e *core.RequestEvent) error {
 	if err := m.app.Delete(rec); err != nil {
 		return e.JSON(http.StatusInternalServerError, err.Error())
 	}
+	audit.RecordDelete(m.app, e, "media", rec)
 	return e.JSON(http.StatusOK, map[string]bool{"ok": true})
 }
 

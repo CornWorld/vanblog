@@ -239,12 +239,14 @@ func (m *Manager) handleMetrics(e *core.RequestEvent) error {
 		return e.JSON(500, map[string]string{"message": "data dir not configured"})
 	}
 
-	// Read the current day's file (and yesterday's if we need more samples).
+	// Read yesterday's file BEFORE today's using one UTC timestamp so the
+	// concatenated slice stays chronological and the trailing `limit` slice
+	// always returns the most recent samples.
 	var samples []sample
-	today := time.Now().UTC().Format(metricsDateFormat)
+	now := time.Now().UTC()
 	files := []string{
-		metricsFilePrefix + today + metricsFileSuffix,
-		metricsFilePrefix + time.Now().UTC().AddDate(0, 0, -1).Format(metricsDateFormat) + metricsFileSuffix,
+		metricsFilePrefix + now.AddDate(0, 0, -1).Format(metricsDateFormat) + metricsFileSuffix,
+		metricsFilePrefix + now.Format(metricsDateFormat) + metricsFileSuffix,
 	}
 
 	for _, fname := range files {
@@ -253,7 +255,6 @@ func (m *Manager) handleMetrics(e *core.RequestEvent) error {
 		if err != nil {
 			continue
 		}
-		// Prepend older file's samples, append today's.
 		samples = append(samples, fileSamples...)
 	}
 

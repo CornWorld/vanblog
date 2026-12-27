@@ -215,3 +215,82 @@ func TestImportZip_MissingImageLeavesURL(t *testing.T) {
 		t.Errorf("missing image URL should be preserved as-is")
 	}
 }
+
+// TestImportZip_AuditMediumFixes covers CORN-17 #18 (meta preserved), #26 (per-post
+// tx rollback prevents orphan media/category), #27 (bundled empty image fails post
+// instead of silent success), and #31/#32 (cross-domain URL + ?thumb query rewrite).
+func TestImportZip_AuditMediumFixes(t *testing.T) {
+	app := setupApp(t)
+	imp := New(app)
+	pngBytes := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xfc\xcf\xc0\x00\x00\x00\x03\x00\x01\x5d\xcc\xdb\xda\x00\x00\x00\x00IEND\xaeB`\x82")
+
+	posts := []migrationschema.Post{
+		{
+			Title:    "GoodWithMetaAndThumb",
+			Content:  `<img src="https://old.example/api/files/c1/r1/pic.png?thumb=300x0">`,
+			Status:   "published",
+			Category: "kept-cat",
+			Meta:     map[string]any{"cover": "https://cdn.example/cover.png"},
+		},
+		{
+			// Invalid post (missing required title) with bundled image + new category:
+			// must roll back completely without leaving orphan category or media.
+			Title:    "",
+			Content:  `<img src="/api/files/c2/r2/orphan.png">`,
+			Status:   "published",
+			Category: "orphan-cat",
+		},
+		{
+			// Bundled zero-byte image triggers StoreLocalFile error: must report error & roll back.
+			Title:    "CorruptBundledImg",
+			Content:  `<img src="/api/files/c3/r3/empty.png">`,
+			Status:   "published",
+			Category: "corrupt-cat",
+		},
+	}
+	postsJSON, _ := json.Marshal(posts)
+	zipData := buildZip(t, map[string][]byte{
+		"posts.json":              postsJSON,
+		"images/c1/r1/pic.png":    pngBytes,
+		"images/c2/r2/orphan.png": append(append([]byte{}, pngBytes...), 1),
+		"images/c3/r3/empty.png":  {},
+	})
+
+	res, err := imp.ImportZip(zipData)
+	if err != nil {
+		t.Fatalf("ImportZip: %v", err)
+	}
+	if res.Posts != 1 {
+		t.Fatalf("imported posts = %d, want 1 (errors=%v)", res.Posts, res.Errors)
+	}
+	if len(res.Errors) != 2 {
+		t.Fatalf("errors = %v, want 2 (empty title + empty bundled image)", res.Errors)
+	}
+
+	// #18 + #31 + #32: Good post preserves meta, strips old host, keeps ?thumb=300x0.
+	savedPosts, _ := app.FindRecordsByFilter("posts", "1=1", "created", 0, 0)
+	if len(savedPosts) != 1 {
+		t.Fatalf("saved posts = %d, want 1", len(savedPosts))
+	}
+	content := savedPosts[0].GetString("content")
+	if strings.Contains(content, "old.example") {
+		t.Errorf("old host leaked after cross-domain import: %s", content)
+	}
+	if !strings.Contains(content, "/api/files/") || !strings.Contains(content, "?thumb=300x0") {
+		t.Errorf("rewritten URL missing relative path or ?thumb query: %s", content)
+	}
+	var meta map[string]any
+	if err := savedPosts[0].UnmarshalJSONField("meta", &meta); err != nil || meta["cover"] != "https://cdn.example/cover.png" {
+		t.Errorf("post meta lost on import: %+v (err=%v)", meta, err)
+	}
+
+	// #26: Rolled-back posts must NOT leave orphan categories or media records.
+	cats, _ := app.FindRecordsByFilter("categories", "1=1", "name", 0, 0)
+	if len(cats) != 1 || cats[0].GetString("name") != "kept-cat" {
+		t.Fatalf("orphan categories leaked on rollback: %d", len(cats))
+	}
+	medias, _ := app.FindRecordsByFilter("media", "1=1", "created", 0, 0)
+	if len(medias) != 1 {
+		t.Fatalf("orphan media leaked on rollback: got %d, want 1", len(medias))
+	}
+}

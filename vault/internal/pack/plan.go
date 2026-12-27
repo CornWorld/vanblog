@@ -3,9 +3,8 @@ package pack
 import (
 	"fmt"
 	"io/fs"
+	"path"
 	"regexp"
-	"sort"
-	"strings"
 )
 
 const (
@@ -58,7 +57,7 @@ func Plans(packs []Pack) ([]Plan, error) {
 		if freshnessErr != nil {
 			freshness = "invalid"
 		}
-		migrations, migrationIDs, migrationTarget, migrationErr := migrationFiles(item.FS)
+		migrations, migrationIDs, migrationTarget, migrationErr := migrationFiles(item)
 		if migrationErr != nil {
 			return nil, fmt.Errorf("inspect migrations for pack %q: %w", item.Name, migrationErr)
 		}
@@ -100,37 +99,20 @@ func hasSchemaSource(p Pack) bool {
 	return err == nil
 }
 
-func migrationFiles(filesystem fs.FS) ([]string, []string, string, error) {
-	var files []string
-	err := fs.WalkDir(filesystem, ".", func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() || path == "." {
-			return nil
-		}
-		if strings.HasPrefix(path, "migrations/") || strings.HasPrefix(path, "migration/") {
-			files = append(files, path)
-		}
-		return nil
-	})
+// migrationFiles delegates to packMigrationFiles (shared with StageMigrations)
+// so deployment plans and runtime migration staging agree on directory
+// precedence (migrations/ before migration/), flat layout, and .js-only rules.
+func migrationFiles(item Pack) ([]string, []string, string, error) {
+	dir, names, err := packMigrationFiles(item)
 	if err != nil {
 		return nil, nil, "", err
 	}
-	sort.Strings(files)
-	ids := make([]string, 0, len(files))
-	seen := make(map[string]struct{}, len(files))
-	for _, path := range files {
-		match := migrationIDPattern.FindStringSubmatch(path)
-		if len(match) == 0 {
-			return nil, nil, "", fmt.Errorf("migration file %q has no numeric id", path)
-		}
-		id := match[2]
-		if _, exists := seen[id]; exists {
-			return nil, nil, "", fmt.Errorf("duplicate migration id %s", id)
-		}
-		seen[id] = struct{}{}
-		ids = append(ids, id)
+	files := make([]string, 0, len(names))
+	ids := make([]string, 0, len(names))
+	for _, name := range names {
+		files = append(files, path.Join(dir, name))
+		match := migrationIDPattern.FindStringSubmatch(name)
+		ids = append(ids, match[2])
 	}
 	target := ""
 	if len(ids) > 0 {

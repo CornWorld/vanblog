@@ -115,7 +115,21 @@ func TestBackupConflict(t *testing.T) {
 		t.Fatal("fresh app unexpectedly has active backup")
 	}
 	app.Store().Set(core.StoreKeyActiveBackup, "active.zip")
-	if !backupConflict(app) {
+	if !backupConflict(app) || !isBackupInUse(app, "active.zip") {
 		t.Fatal("active backup was not detected")
+	}
+	app.Store().Remove(core.StoreKeyActiveBackup)
+
+	// CORN-17 #45: pending restore marker blocks concurrent backup/restore/delete/prune
+	// during the 1s pre-RestoreBackup window.
+	app.Store().Set(storeKeyPendingRestore, "pending.zip")
+	if !backupConflict(app) {
+		t.Fatal("pending restore did not trigger backupConflict")
+	}
+	if !isBackupInUse(app, "pending.zip") {
+		t.Fatal("pending restore did not mark backup in use")
+	}
+	if isBackupInUse(app, "other.zip") {
+		t.Fatal("unrelated backup wrongly marked in use")
 	}
 }

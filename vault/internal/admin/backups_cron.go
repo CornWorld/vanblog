@@ -16,7 +16,6 @@ import (
 
 	"github.com/cornworld/vanblog/internal/audit"
 	"github.com/cornworld/vanblog/internal/site"
-	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/filesystem/blob"
 )
 
@@ -120,7 +119,7 @@ func (m *Manager) pruneOldBackups(keep int) error {
 	slices.SortFunc(ours, func(a, b *blob.ListObject) int { return b.ModTime.Compare(a.ModTime) })
 	var delErrs []error
 	for i := keep; i < len(ours); i++ {
-		if active, _ := m.app.Store().Get(core.StoreKeyActiveBackup).(string); ours[i].Key == active {
+		if isBackupInUse(m.app, ours[i].Key) {
 			slog.Info("[backups] prune: skipping in-use backup", "key", ours[i].Key)
 			continue
 		}

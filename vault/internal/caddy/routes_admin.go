@@ -198,6 +198,7 @@ func (s *Service) applyRules(rules []UserRule, allowlist []string) replaceResult
 	// writing at the same time, but defends against future writers
 	// (pb_hooks, future managers) too.
 	opts, _ := loadBootstrapInputs(s.app)
+	opts.RoutingAllowlist = normalizeAllowlist(allowlist)
 	if err := BootstrapSync(s.app, s.caddyAdminURL, opts, rules); err != nil {
 		// Push failed. Roll the DB back so site.routing reflects what
 		// Caddy is actually running (the pre-replace config, which the
@@ -557,6 +558,7 @@ func (s *Service) renderConfig() renderConfigResult {
 	// Layer 2: full config. Build is best-effort — if it fails (rare since
 	// TranslateAll already passed), we still return layer 1 + an error.
 	opts, _ := loadBootstrapInputs(s.app)
+	opts.RoutingAllowlist = allowlist
 	full, ferr := BuildFullConfig(opts, rules)
 	if ferr != nil {
 		out.Error = ferr.Error()

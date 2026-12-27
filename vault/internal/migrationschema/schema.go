@@ -12,17 +12,18 @@ package migrationschema
 // use this shape. Category/Tags are stored by NAME (not record id) so the
 // import side can resolve-or-create them by name.
 type Post struct {
-	ID        string   `json:"id"`
-	Title     string   `json:"title"`
-	Content   string   `json:"content"`
-	Status    string   `json:"status"`
-	Pathname  string   `json:"pathname"`
-	Private   bool     `json:"private"`
-	Password  string   `json:"password,omitempty"`
-	Top       int      `json:"top"`
-	Copyright string   `json:"copyright"`
-	Category  string   `json:"category"`
-	Tags      []string `json:"tags"`
-	Created   string   `json:"created"`
-	Updated   string   `json:"updated"`
+	ID        string         `json:"id"`
+	Title     string         `json:"title"`
+	Content   string         `json:"content"`
+	Status    string         `json:"status"`
+	Pathname  string         `json:"pathname"`
+	Private   bool           `json:"private"`
+	Password  string         `json:"password,omitempty"`
+	Top       int            `json:"top"`
+	Copyright string         `json:"copyright"`
+	Category  string         `json:"category"`
+	Tags      []string       `json:"tags"`
+	Meta      map[string]any `json:"meta,omitempty"`
+	Created   string         `json:"created"`
+	Updated   string         `json:"updated"`
 }

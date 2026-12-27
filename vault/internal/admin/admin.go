@@ -18,13 +18,16 @@ package admin
 
 import (
 	"net/http"
+	"sync"
 
+	"github.com/cornworld/vanblog/internal/audit"
 	"github.com/pocketbase/pocketbase/core"
 )
 
 // Manager wires admin-destructive HTTP routes onto the app's serve mux.
 type Manager struct {
-	app core.App
+	app       core.App
+	restoreMu sync.Mutex
 }
 
 // New registers admin routes. Admin-only by default; per-route comments
@@ -90,5 +93,6 @@ func (m *Manager) deleteRecord(e *core.RequestEvent, collection string) error {
 	if err := m.app.Delete(rec); err != nil {
 		return e.JSON(http.StatusInternalServerError, err.Error())
 	}
+	audit.RecordDelete(m.app, e, collection, rec)
 	return e.JSON(http.StatusOK, map[string]bool{"ok": true})
 }

@@ -10,11 +10,17 @@ import (
 	"github.com/CornWorld/caddyadmin"
 )
 
-// mkThemeClient creates a theme dir with a dist/client so buildStaticRoutes
-// emits its file_server routes.
+// mkThemeClient creates a complete runnable theme dir (dist/client +
+// dist/server/entry.mjs) so buildStaticRoutes emits its routes.
 func mkThemeClient(t *testing.T, root, name string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(root, name, "dist", "client"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, name, "dist", "server"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, name, "dist", "server", "entry.mjs"), []byte("export default {};"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -194,6 +200,35 @@ func TestBuildStaticRoutes_SkipsNonConformingNames(t *testing.T) {
 			t.Errorf("non-conforming theme emitted route: %s", r.ID)
 		}
 	}
+}
+
+// TestBuildStaticRoutes_IncompleteUserThemeDoesNotShadowBuiltin verifies CORN-17 #42:
+// a user theme directory with only dist/client (missing dist/server/entry.mjs)
+// cannot be run by the theme host and must not shadow the builtin theme's static root.
+func TestBuildStaticRoutes_IncompleteUserThemeDoesNotShadowBuiltin(t *testing.T) {
+	builtin := t.TempDir()
+	user := t.TempDir()
+	mkThemeClient(t, builtin, "base")
+	if err := os.MkdirAll(filepath.Join(user, "base", "dist", "client"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	routes := buildStaticRoutes(BuildOpts{
+		AdminDistDir:     filepath.Join(t.TempDir(), "no-admin"),
+		ThemesDir:        user,
+		BuiltinThemesDir: builtin,
+	})
+	wantRoot := filepath.Join(builtin, "base", "dist", "client")
+	for _, r := range routes {
+		if r.ID == "vanblog-static-theme-base-astro" {
+			gotRoot := r.Handle[len(r.Handle)-1].Root
+			if gotRoot != wantRoot {
+				t.Fatalf("incomplete user theme shadowed builtin static root: got %q, want %q", gotRoot, wantRoot)
+			}
+			return
+		}
+	}
+	t.Fatalf("expected builtin base static route, got %+v", routes)
 }
 
 func TestBuildStaticRoutes_MissingDirs(t *testing.T) {

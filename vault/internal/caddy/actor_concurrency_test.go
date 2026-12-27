@@ -225,11 +225,56 @@ func TestSyncWorker_CloseTerminatesGoroutine(t *testing.T) {
 		t.Fatal("Close() did not return within 2s — worker goroutine likely leaked")
 	}
 
-	// Submit after Close should not block forever. The send on syncCh has
-	// no receiver, so this would deadlock if we didn't have a recovery
-	// path. We accept that a post-close submit hangs — that's the caller's
-	// bug — but document it here so the behavior is intentional.
-	//
-	// (No assertion; just a comment. If you ever want graceful post-close
-	// rejection, add a select on s.done inside submit.)
+	// CORN-17 #127: submit after Close must return an error promptly instead of
+	// blocking forever on the unbuffered syncCh.
+	postDone := make(chan replaceResult, 1)
+	go func() {
+		postDone <- svc.submit(syncRequest{resync: true})
+	}()
+	select {
+	case postRes := <-postDone:
+		if postRes.Error == "" {
+			t.Fatalf("expected error on post-close submit, got %+v", postRes)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("submit() blocked after Close() instead of returning promptly")
+	}
+}
+
+// TestSyncWorker_StartupPushSerializesWithApply verifies CORN-17 #17:
+// pushConfigToAdminAPI goes through the same syncWorker actor as admin
+// applyRules submits so startup pushes can never overlap with concurrent saves.
+func TestSyncWorker_StartupPushSerializesWithApply(t *testing.T) {
+	withFastBackoffs(t)
+	app := setupApp(t)
+	srv, m := newOverlapAdmin(t)
+	svc := NewWithURL(app, srv.URL)
+	t.Cleanup(svc.Close)
+
+	const N = 8
+	var wg sync.WaitGroup
+	wg.Add(N)
+	for i := range N {
+		go func() {
+			defer wg.Done()
+			if i%2 == 0 {
+				if err := svc.pushConfigToAdminAPI(); err != nil {
+					t.Errorf("startup push %d failed: %v", i, err)
+				}
+			} else {
+				res := svc.submit(syncRequest{apply: &applyPayload{
+					rules: []UserRule{{ID: "r1", Type: "block", From: "/x/*"}},
+				}})
+				if res.Error != "" {
+					t.Errorf("apply %d failed: %+v", i, res)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+
+	if got := m.overlapCount.Load(); got != 0 {
+		t.Fatalf("startup push overlapped with apply: overlapCount=%d maxInFlight=%d",
+			got, m.maxInFlight.Load())
+	}
 }

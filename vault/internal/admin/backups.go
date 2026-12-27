@@ -20,6 +20,10 @@ const (
 	backupOperationTimeout = 10 * time.Minute
 	// backupNamePrefix 本仓备份命名约定;定时备份的保留裁剪只作用于该前缀。
 	backupNamePrefix = "vanblog_backup_"
+	// storeKeyPendingRestore tracks a backup accepted for async restore during
+	// the pre-RestoreBackup window so concurrent delete/prune/restore calls
+	// cannot race with or remove the target archive.
+	storeKeyPendingRestore = "__vanblog_pending_restore"
 )
 
 type backupFileInfo struct {
@@ -40,7 +44,17 @@ func newBackupName(now time.Time) string {
 }
 
 func backupConflict(app core.App) bool {
-	return app.Store().Has(core.StoreKeyActiveBackup)
+	return app.Store().Has(core.StoreKeyActiveBackup) || app.Store().Has(storeKeyPendingRestore)
+}
+
+func isBackupInUse(app core.App, key string) bool {
+	if active, ok := app.Store().Get(core.StoreKeyActiveBackup).(string); ok && active == key {
+		return true
+	}
+	if pending, ok := app.Store().Get(storeKeyPendingRestore).(string); ok && pending == key {
+		return true
+	}
+	return false
 }
 
 func openBackupsFilesystem(app core.App, ctx context.Context) (*filesystem.System, error) {
@@ -161,7 +175,7 @@ func (m *Manager) handleDeleteBackup(e *core.RequestEvent) error {
 	if validateBackupKey(key) != nil {
 		return e.BadRequestError("invalid backup key", "")
 	}
-	if active, ok := m.app.Store().Get(core.StoreKeyActiveBackup).(string); ok && active == key {
+	if isBackupInUse(m.app, key) {
 		return e.JSON(http.StatusConflict, map[string]string{"error": "backup is currently in use"})
 	}
 
@@ -207,8 +221,19 @@ func (m *Manager) handleRestoreBackup(e *core.RequestEvent) error {
 		return e.NotFoundError("backup not found", "")
 	}
 
+	// Atomically claim the pending-restore slot before returning 202 so
+	// concurrent delete, prune, or duplicate restore calls see it immediately.
+	m.restoreMu.Lock()
+	if backupConflict(m.app) {
+		m.restoreMu.Unlock()
+		return e.JSON(http.StatusConflict, map[string]string{"error": "another backup or restore operation is already running"})
+	}
+	m.app.Store().Set(storeKeyPendingRestore, key)
+	m.restoreMu.Unlock()
+
 	// Return before RestoreBackup replaces the process. This mirrors PB's native API.
 	go func() {
+		defer m.app.Store().Remove(storeKeyPendingRestore)
 		defer func() {
 			if r := recover(); r != nil {
 				slog.Error("[backups] restore panicked", "key", key, "panic", r)
