@@ -88,6 +88,10 @@ jobs:
       - name: Editor unit tests
         run: pnpm --filter vanblog-app test:editor
 
+      # 压测 seed 预览模式只读保护与 release 工作流回归测试。
+      - name: Bench seed & release workflow unit tests
+        run: node --test bench/seed.test.mjs
+
       # 主题里的纯函数单测(Markdown 消毒的对抗样例等)。
       - name: Theme unit tests
         run: pnpm --filter @vanblog/theme-vanblog test

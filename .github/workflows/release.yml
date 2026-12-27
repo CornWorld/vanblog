@@ -14,10 +14,59 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  # ── Resolve & validate release tag + commit SHA ──
+  # Both tag push and manual workflow_dispatch converge on one validated tag
+  # and its tagged commit SHA so checkout, image tags, and GitHub Release
+  # never silently build or tag the triggering branch.
+  resolve:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      sha: ${{ steps.resolve.outputs.sha }}
+      is_prerelease: ${{ steps.resolve.outputs.is_prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Resolve & validate target tag
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$REF_NAME"
+          fi
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::Invalid release tag '$TAG' (expected SemVer tag like v1.2.3 or v1.2.3-rc.1)"
+            exit 1
+          fi
+          if ! git rev-parse -q --verify "refs/tags/${TAG}^{commit}" >/dev/null; then
+            echo "::error::Tag 'refs/tags/${TAG}' does not exist in this repository; push the git tag first"
+            exit 1
+          fi
+          SHA="$(git rev-list -n 1 "refs/tags/${TAG}")"
+          IS_PRE="false"
+          case "$TAG" in
+            *-*) IS_PRE="true" ;;
+          esac
+          echo "Resolved release tag=${TAG} sha=${SHA} prerelease=${IS_PRE}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=${IS_PRE}" >> "$GITHUB_OUTPUT"
+
   # ── Build & push Docker images ──
   # prod-artalk = prod + Artalk 二进制(内置评论 sidecar)。发 tag 时一起发,
   # 用户不必自己 build;链路由 test-build.yml 的 e2e-artalk job 守着。
   docker:
+    needs: [resolve]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -27,6 +76,8 @@ jobs:
         target: [prod, dev, prod-artalk]
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
 
       - name: Log in to GHCR
         uses: docker/login-action@v4
@@ -41,8 +92,8 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
-            type=ref,event=tag,suffix=-${{ matrix.target }}
-            type=raw,value=${{ matrix.target }}-latest
+            type=raw,value=${{ needs.resolve.outputs.tag }}-${{ matrix.target }}
+            type=raw,value=${{ matrix.target }}-latest,enable=${{ needs.resolve.outputs.is_prerelease != 'true' }}
 
       # Multi-platform (amd64+arm64) 需要 container 驱动;QEMU 负责
       # amd64 runner 上交叉构建 arm64。缺这两步时 docker 驱动直接报
@@ -62,18 +113,21 @@ jobs:
 
   # ── Create GitHub Release with migrate binaries ──
   release:
-    needs: [docker]
+    needs: [resolve, docker]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
 
       - name: Create Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ github.ref_name }}
-          name: ${{ github.ref_name }}
+          tag_name: ${{ needs.resolve.outputs.tag }}
+          name: ${{ needs.resolve.outputs.tag }}
+          prerelease: ${{ needs.resolve.outputs.is_prerelease == 'true' }}
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
