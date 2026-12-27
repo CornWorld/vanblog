@@ -50,7 +50,7 @@ const displayOptions = site?.displayOptions;
 
   {!loadError && totalPages > 1 && (
     // client:idle:页码直达与左右键导航要水合;页码链接 SSR 即可用。
-    <PageNav client:idle total={authorCard.postNum} current={page} base="/" more="/page" />
+    <PageNav client:idle total={feed.totalItems} current={page} base="/" more="/page" />
   )}
 
   <Fragment slot="sideBar">

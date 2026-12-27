@@ -164,6 +164,38 @@ export function assertModelFixtures(): void {
   assertRejects("retention", SiteSchema, { revisionsRetention: -1 });
   assertRejects("visit count", VisitSchema, { date: "2026-07-10", views: 1.5 });
 
+  // CORN-17 #46: optional Go-consumed displayOptions keys accepted by strict schema.
+  const baseDisplayOptions = {
+    showAdminButton: true,
+    showSubMenu: false,
+    subMenuOffset: 0,
+    headerLeftContent: "siteLogo" as const,
+    showDonateInfo: false,
+    showFriends: true,
+    showCopyRight: true,
+    showDonateButton: false,
+    showDonateInAbout: false,
+    allowOpenHiddenPostByUrl: false,
+    showRSS: true,
+    openArticleLinksInNewWindow: false,
+    showExpirationReminder: true,
+    showEditButton: false,
+  };
+  assertAccepts("displayOptions with backupKeep/feedLimit/unlockTTLDays", SiteSchema, {
+    displayOptions: {
+      ...baseDisplayOptions,
+      backupKeep: 14,
+      feedLimit: 20,
+      unlockTTLDays: 7,
+    },
+  });
+  assertAccepts("displayOptions backupKeep unlimited (0)", SiteSchema, {
+    displayOptions: { ...baseDisplayOptions, backupKeep: 0 },
+  });
+  assertRejects("displayOptions negative backupKeep", SiteSchema, {
+    displayOptions: { ...baseDisplayOptions, backupKeep: -1 },
+  });
+
   const user = UserSchema.parse({
     username: "admin",
     avatar: "a.png",

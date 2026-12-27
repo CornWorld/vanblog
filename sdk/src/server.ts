@@ -40,7 +40,13 @@ export function createServerClient(
       if (client.authStore.isValid) {
         const collectionName = (client.authStore.record as any)?.collectionName;
         if (collectionName) {
-          client.collection(collectionName).authRefresh();
+          void client
+            .collection(collectionName)
+            .authRefresh()
+            .catch(() => {
+              console.warn("[vanblog] failed to refresh auth token, clearing");
+              client.authStore.clear();
+            });
         }
       }
     } catch {
@@ -213,9 +219,12 @@ export function createVanblogMiddleware(opts: VanblogMiddlewareOptions = {}) {
   let siteFetchTime = 0;
   const SITE_CACHE_TTL = 60_000; // 1 min
 
-  // Lazy theme-settings cache (per active theme, process lifetime)
-  let cachedThemeSettings: { theme: string; values: Record<string, unknown> } | null = null;
-  let themeSettingsFetchTime = 0;
+  // Lazy theme-settings cache (keyed by theme name, process lifetime) so
+  // switching activeTheme can never leak the previous theme's values on error.
+  const themeSettingsCache = new Map<
+    string,
+    { values: Record<string, unknown>; fetchTime: number }
+  >();
   const THEME_SETTINGS_CACHE_TTL = 10_000; // 10s — matches the Go response header
 
   return async (
@@ -258,25 +267,26 @@ export function createVanblogMiddleware(opts: VanblogMiddlewareOptions = {}) {
 
     // Theme settings for the ACTIVE theme (merged server-side: schema
     // defaults ← stored row). Consumers get a flat primitive map; a failed
-    // fetch keeps the last good values ({} before the first success).
+    // fetch keeps the last good values for THAT theme ({} if never cached).
     context.locals.getThemeSettings = async () => {
       const site = await context.locals.getSite();
       const theme = site?.activeTheme || "vanblog";
+      const cached = themeSettingsCache.get(theme);
       if (
-        cachedThemeSettings &&
-        cachedThemeSettings.theme === theme &&
-        Date.now() - themeSettingsFetchTime < THEME_SETTINGS_CACHE_TTL
+        cached &&
+        Date.now() - cached.fetchTime < THEME_SETTINGS_CACHE_TTL
       ) {
-        return cachedThemeSettings.values;
+        return cached.values;
       }
       try {
         const res = await client.vanblog.themes.settings(theme);
-        cachedThemeSettings = { theme, values: res.values ?? {} };
-        themeSettingsFetchTime = Date.now();
+        const values = res.values ?? {};
+        themeSettingsCache.set(theme, { values, fetchTime: Date.now() });
+        return values;
       } catch {
         console.warn("[vanblog] getThemeSettings failed, keeping cached");
+        return cached?.values ?? {};
       }
-      return cachedThemeSettings?.values ?? {};
     };
 
     // Auth refresh — if PocketBase is down this throws, which means the
