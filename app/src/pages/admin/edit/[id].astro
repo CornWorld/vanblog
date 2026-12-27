@@ -36,14 +36,24 @@ if (!denied && !isNew) {
 
 let tags: Tag[] = [];
 let cats: Category[] = [];
+let tagsLoadFailed = false;
+let catsLoadFailed = false;
 if (!denied && !notFound) {
-  try {
-    [tags, cats] = await Promise.all([
-      pb.collection('tags').getFullList<Tag>({ sort: 'name' }),
-      pb.collection('categories').getFullList<Category>({ sort: 'name' }),
-    ]);
-  } catch (e) {
-    console.error('[edit] Failed to load tags/cats:', e);
+  const [tagsRes, catsRes] = await Promise.allSettled([
+    pb.collection('tags').getFullList<Tag>({ sort: 'name' }),
+    pb.collection('categories').getFullList<Category>({ sort: 'name' }),
+  ]);
+  if (tagsRes.status === 'fulfilled') {
+    tags = tagsRes.value;
+  } else {
+    tagsLoadFailed = true;
+    console.error('[edit] Failed to load tags:', tagsRes.reason);
+  }
+  if (catsRes.status === 'fulfilled') {
+    cats = catsRes.value;
+  } else {
+    catsLoadFailed = true;
+    console.error('[edit] Failed to load categories:', catsRes.reason);
   }
 }
 
@@ -101,15 +111,17 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
       </label>
       <label class="flex flex-col">
         分类
-        <span class="flex gap-2">
-          <select id="f-category" class="min-w-[160px]">
+        <span class="flex gap-2 items-center">
+          <select id="f-category" class="min-w-[160px]" disabled={catsLoadFailed}>
             <option value="">（无）</option>
             {cats.map(c => (
               <option value={c.id} selected={currentCatId === c.id}>{c.name}</option>
             ))}
           </select>
-          <button type="button" id="new-cat-btn" class="btn btn-sm">+ 新建分类</button>
+          <button type="button" id="new-cat-btn" class="btn btn-sm" disabled={catsLoadFailed}>+ 新建分类</button>
+          <button type="button" id="retry-cats-btn" class={`btn btn-sm ${catsLoadFailed ? '' : 'hidden'}`}>重试加载</button>
         </span>
+        <small id="cats-load-error" class={`text-[var(--warning)] ${catsLoadFailed ? '' : 'hidden'}`}>分类加载失败，保存时将保留原有分类</small>
       </label>
       <div class="flex flex-col gap-1">
         标签
@@ -118,10 +130,12 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
             <button type="button" class="btn btn-sm" aria-pressed={!!t.id && currentTagIds.includes(t.id)} data-id={t.id}>#{t.name}</button>
           ))}
         </div>
-        <span class="flex gap-2">
-          <input type="text" id="new-tag-name" placeholder="新建标签" class="w-32 px-1.5 py-0.5" />
-          <button type="button" id="new-tag-btn" class="btn btn-sm">+ 新建标签</button>
+        <span class="flex gap-2 items-center">
+          <input type="text" id="new-tag-name" placeholder="新建标签" class="w-32 px-1.5 py-0.5" disabled={tagsLoadFailed} />
+          <button type="button" id="new-tag-btn" class="btn btn-sm" disabled={tagsLoadFailed}>+ 新建标签</button>
+          <button type="button" id="retry-tags-btn" class={`btn btn-sm ${tagsLoadFailed ? '' : 'hidden'}`}>重试加载</button>
         </span>
+        <small id="tags-load-error" class={`text-[var(--warning)] ${tagsLoadFailed ? '' : 'hidden'}`}>标签加载失败，保存时将保留原有标签</small>
       </div>
       <label class="flex flex-col">
         版权
@@ -174,14 +188,30 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
   meta: postMeta,
   serverContent: post.content || '',
   tags: tags.map(t => ({ id: t.id, name: t.name })),
+  currentTagIds,
+  currentCatId,
+  tagsLoadFailed,
+  catsLoadFailed,
 }).replace(/<\//g, '<\\/')} />
 <script is:inline>
   (() => {
-    const { postId: initialPostId, authorId, meta: postMeta, serverContent } =
-      JSON.parse(document.getElementById('editor-data').textContent);
+    const {
+      postId: initialPostId,
+      authorId,
+      meta: postMeta,
+      serverContent,
+      currentTagIds: initialTagIds = [],
+      currentCatId: initialCatId = '',
+      tagsLoadFailed: initialTagsLoadFailed = false,
+      catsLoadFailed: initialCatsLoadFailed = false,
+    } = JSON.parse(document.getElementById('editor-data').textContent);
 
+    const isNewPost = !initialPostId;
     let postId = initialPostId;
     let dirty = false;
+    let editVersion = 0;
+    let tagsUnloaded = !!initialTagsLoadFailed;
+    let catsUnloaded = !!initialCatsLoadFailed;
 
     const $ = (id) => document.getElementById(id);
 
@@ -192,55 +222,71 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
       $('save-state').textContent = `已保存 ${pad(t.getHours())}:${pad(t.getMinutes())}:${pad(t.getSeconds())}`;
       $('save-state').style.color = 'var(--text-muted)';
     }
-    function markDirty() {
-      if (dirty) return;
-      dirty = true;
+    function setDirtyState() {
       $('save-state').textContent = '● 未保存';
       $('save-state').style.color = 'var(--warning)';
+    }
+    function markDirty() {
+      editVersion += 1;
+      if (!dirty) {
+        dirty = true;
+        setDirtyState();
+      }
       scheduleDraftSave();
     }
 
     // ── 本地草稿防丢 ──
-    const draftKey = () => `vanblog:edit-draft:${postId || 'new'}`;
+    const draftKey = (targetId = postId) => `vanblog:edit-draft:${targetId || 'new'}`;
     let draftTimer = null;
+    function writeDraftNow(targetId = postId) {
+      try {
+        localStorage.setItem(draftKey(targetId), JSON.stringify({
+          title: $('f-title').value,
+          content: $('post-content').value,
+          savedAt: Date.now(),
+        }));
+      } catch { /* 存储不可用时静默跳过 */ }
+    }
     function scheduleDraftSave() {
       if (draftTimer) clearTimeout(draftTimer);
       draftTimer = setTimeout(() => {
+        draftTimer = null;
         if (!dirty) return;
-        try {
-          localStorage.setItem(draftKey(), JSON.stringify({
-            title: $('f-title').value,
-            content: $('post-content').value,
-            savedAt: Date.now(),
-          }));
-        } catch { /* 存储不可用时静默跳过 */ }
+        writeDraftNow();
       }, 1500);
     }
-    function clearDraft() {
-      try { localStorage.removeItem(draftKey()); } catch { /* ignore */ }
+    function clearDraft(targetId = postId) {
+      if (draftTimer) { clearTimeout(draftTimer); draftTimer = null; }
+      try { localStorage.removeItem(draftKey(targetId)); } catch { /* ignore */ }
     }
 
-    // 启动时检测本地草稿
+    // 启动时检测本地草稿（异常隔离：草稿解析出错不得中断保存与离开提醒绑定）
     (function checkDraft() {
-      let draft = null;
-      try { draft = JSON.parse(localStorage.getItem(draftKey())); } catch { /* ignore */ }
-      if (!draft || typeof draft.content !== 'string') return;
-      const differs = isNew ? draft.content.trim() !== '' : draft.content !== serverContent;
-      if (!differs) return;
-      $('draft-banner').classList.remove('hidden');
-      const d = new Date(draft.savedAt);
-      const pad = (n) => String(n).padStart(2, '0');
-      $('draft-time').textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-      $('draft-restore').addEventListener('click', () => {
-        $('f-title').value = draft.title || '';
-        window.dispatchEvent(new CustomEvent('vanblog:set-content', { detail: { value: draft.content } }));
-        markDirty();
-        $('draft-banner').classList.add('hidden');
-      });
-      $('draft-discard').addEventListener('click', () => {
-        clearDraft();
-        $('draft-banner').classList.add('hidden');
-      });
+      try {
+        let draft = null;
+        try { draft = JSON.parse(localStorage.getItem(draftKey())); } catch { /* ignore */ }
+        if (!draft || typeof draft.content !== 'string') return;
+        const differs = isNewPost ? draft.content.trim() !== '' : draft.content !== serverContent;
+        if (!differs) return;
+        $('draft-banner').classList.remove('hidden');
+        const d = new Date(draft.savedAt);
+        const pad = (n) => String(n).padStart(2, '0');
+        $('draft-time').textContent = Number.isNaN(d.getTime())
+          ? '--:--'
+          : `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        $('draft-restore').addEventListener('click', () => {
+          $('f-title').value = draft.title || '';
+          window.dispatchEvent(new CustomEvent('vanblog:set-content', { detail: { value: draft.content } }));
+          markDirty();
+          $('draft-banner').classList.add('hidden');
+        });
+        $('draft-discard').addEventListener('click', () => {
+          clearDraft();
+          $('draft-banner').classList.add('hidden');
+        });
+      } catch (err) {
+        console.error('[edit] Failed to initialize draft recovery:', err);
+      }
     })();
 
     // ── 自定义字段（meta）键值行 ──
@@ -389,6 +435,54 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
     });
     $('media-close').addEventListener('click', () => mediaDialog.close());
 
+    // ── 重试加载失败的分类 / 标签 ──
+    $('retry-cats-btn')?.addEventListener('click', async () => {
+      const pb = self.vanblog?.pb;
+      if (!pb) return self.vanblogUI?.toast('未登录', 'error');
+      try {
+        const list = await pb.collection('categories').getFullList({ sort: 'name' });
+        const sel = $('f-category');
+        sel.innerHTML = '<option value="">（无）</option>';
+        for (const c of list) {
+          const opt = document.createElement('option');
+          opt.value = c.id;
+          opt.textContent = c.name;
+          if (initialCatId && c.id === initialCatId) opt.selected = true;
+          sel.appendChild(opt);
+        }
+        catsUnloaded = false;
+        sel.disabled = false;
+        $('new-cat-btn').disabled = false;
+        $('retry-cats-btn').classList.add('hidden');
+        $('cats-load-error')?.classList.add('hidden');
+        self.vanblogUI?.toast('分类已重新加载', 'success');
+      } catch (e) { self.vanblogUI?.toast('加载分类失败: ' + e.message, 'error'); }
+    });
+    $('retry-tags-btn')?.addEventListener('click', async () => {
+      const pb = self.vanblog?.pb;
+      if (!pb) return self.vanblogUI?.toast('未登录', 'error');
+      try {
+        const list = await pb.collection('tags').getFullList({ sort: 'name' });
+        const selected = new Set(Array.isArray(initialTagIds) ? initialTagIds : []);
+        tagChips.innerHTML = '';
+        for (const t of list) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'btn btn-sm';
+          b.setAttribute('aria-pressed', String(!!t.id && selected.has(t.id)));
+          b.dataset.id = t.id;
+          b.textContent = '#' + t.name;
+          tagChips.appendChild(b);
+        }
+        tagsUnloaded = false;
+        $('new-tag-name').disabled = false;
+        $('new-tag-btn').disabled = false;
+        $('retry-tags-btn').classList.add('hidden');
+        $('tags-load-error')?.classList.add('hidden');
+        self.vanblogUI?.toast('标签已重新加载', 'success');
+      } catch (e) { self.vanblogUI?.toast('加载标签失败: ' + e.message, 'error'); }
+    });
+
     // ── 保存 ──
     const save = async (publish) => {
       const pb = self.vanblog?.pb;
@@ -401,21 +495,22 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
         return;
       }
 
+      const saveVersion = editVersion;
+      const preSavePostId = postId;
+      const statusEl = $('f-status');
+      const statusBeforeSave = statusEl.value;
+
       const meta = collectMeta();
       const cover = $('f-cover').value.trim();
       if (cover) meta.cover = cover;
       else delete meta.cover;
 
-      const tagIds = Array.from(tagChips.querySelectorAll('button[aria-pressed="true"]')).map(b => b.dataset.id);
-
       const data = {
         title,
         pathname: $('f-path').value.trim(),
         content: $('post-content').value,
-        status: publish ? 'published' : $('f-status').value,
+        status: publish ? 'published' : statusBeforeSave,
         top: Number($('f-top').value || 0),
-        category: $('f-category').value || null,
-        tags: tagIds,
         copyright: $('f-copyright').value,
         private: $('f-private').checked,
         password: $('f-password').value,
@@ -423,20 +518,44 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
         meta: Object.keys(meta).length ? meta : null,
         deleted: false,
       };
+      if (!catsUnloaded) {
+        data.category = $('f-category').value || null;
+      }
+      if (!tagsUnloaded) {
+        data.tags = Array.from(tagChips.querySelectorAll('button[aria-pressed="true"]')).map(b => b.dataset.id);
+      }
 
       try {
+        let savedRecord;
         if (postId) {
-          await pb.collection('posts').update(postId, data);
+          savedRecord = await pb.collection('posts').update(postId, data);
         } else {
-          const rec = await pb.collection('posts').create(data);
-          const newId = rec.id;
-          clearDraft();
+          savedRecord = await pb.collection('posts').create(data);
+          const newId = savedRecord.id;
+          clearDraft(preSavePostId);
           postId = newId;
           history.replaceState(null, '', '/admin/edit/' + newId);
         }
-        clearDraft();
-        dirty = false;
-        setSaved();
+
+        // 同步返回记录的状态到下拉框，避免「保存并发布」后按 Ctrl+S 退回旧草稿态；
+        // 若请求期间用户主动改了状态下拉框，则保留用户的最新选择。
+        const resolvedStatus = (savedRecord && typeof savedRecord.status === 'string')
+          ? savedRecord.status
+          : data.status;
+        if (statusEl.value === statusBeforeSave && resolvedStatus) {
+          statusEl.value = resolvedStatus;
+        }
+
+        if (editVersion === saveVersion) {
+          clearDraft();
+          dirty = false;
+          setSaved();
+        } else {
+          // 请求发出后用户继续编辑：保留未保存状态并立即刷新本地草稿，防止离开丢失增量。
+          dirty = true;
+          setDirtyState();
+          writeDraftNow();
+        }
         self.vanblogUI?.toast(publish ? '已发布' : '已保存', 'success');
       } catch (e) {
         self.vanblogUI?.toast('保存失败: ' + e.message, 'error');

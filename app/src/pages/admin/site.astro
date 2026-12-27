@@ -353,11 +353,12 @@ const settingsSchema = themes.find((t) => t.name === currentTheme)?.settings ?? 
           <fieldset class="flex flex-col gap-2 border border-[var(--border)] p-4">
             <legend>自定义代码（站点级 CSS / JS）</legend>
             <label>自定义 CSS（注入每页 &lt;head&gt;）</label>
-            <textarea id="custom-css" rows="6" class="px-1.5 py-0.5 font-mono text-sm" placeholder="/* 例如: .site-custom-probe { color: red } */"></textarea>
+            <textarea id="custom-css" rows="6" disabled class="px-1.5 py-0.5 font-mono text-sm" placeholder="/* 例如: .site-custom-probe { color: red } */"></textarea>
             <label>自定义 JS（&lt;script type="module"&gt; 注入每页底部）</label>
-            <textarea id="custom-js" rows="4" class="px-1.5 py-0.5 font-mono text-sm" placeholder="console.log('hello')"></textarea>
-            <div class="flex items-center gap-2">
-              <button type="button" id="custom-code-save" class="px-3 py-1 border border-[var(--border)] rounded w-fit">保存自定义代码</button>
+            <textarea id="custom-js" rows="4" disabled class="px-1.5 py-0.5 font-mono text-sm" placeholder="console.log('hello')"></textarea>
+            <div class="flex items-center gap-2 flex-wrap">
+              <button type="button" id="custom-code-save" disabled class="px-3 py-1 border border-[var(--border)] rounded w-fit">保存自定义代码</button>
+              <button type="button" id="custom-code-retry" class="hidden px-3 py-1 border border-[var(--border)] rounded w-fit">重试加载</button>
               <span id="custom-code-status" class="text-sm text-[var(--text-muted)]"></span>
             </div>
             <small class="text-[var(--text-muted)]">自定义 CSS/JS 以受管 pack（site-custom）落盘，与 Pack 前端同一注入链路；两项均空保存 = 卸载。customHead/customScript 为 raw 注入、优先级更高。</small>
@@ -539,19 +540,61 @@ const settingsSchema = themes.find((t) => t.name === currentTheme)?.settings ?? 
       }
 
       // ── 自定义代码：预拉活资产内容，PUT custom-code（site-custom 受管 pack）──
+      // 仅 HTTP 404 视为「当前未配置」（空串）；网络异常或非 2xx/404 保持禁用，
+      // 防止预加载未完成或失败时点击保存清空/卸载线上自定义代码。
       const ccSave = document.getElementById('custom-code-save');
       if (ccSave) {
         const cssTa = document.getElementById('custom-css');
         const jsTa = document.getElementById('custom-js');
+        const ccRetry = document.getElementById('custom-code-retry');
         const status = document.getElementById('custom-code-status');
-        Promise.all([
-          fetch('/pack-static/site-custom/style.css').then((r) => (r.ok ? r.text() : '')).catch(() => ''),
-          fetch('/pack-static/site-custom/script.js').then((r) => (r.ok ? r.text() : '')).catch(() => ''),
-        ]).then(([css, js]) => {
-          cssTa.value = css;
-          jsTa.value = js;
-        });
+        let ccReady = false;
+        let loadSeq = 0;
+
+        async function fetchSlot(url) {
+          const r = await fetch(url);
+          if (r.status === 404) return '';
+          if (!r.ok) throw new Error(`${url} 返回 HTTP ${r.status}`);
+          return r.text();
+        }
+
+        async function loadCustomCode() {
+          const seq = ++loadSeq;
+          ccReady = false;
+          cssTa.disabled = true;
+          jsTa.disabled = true;
+          ccSave.disabled = true;
+          if (ccRetry) ccRetry.classList.add('hidden');
+          status.textContent = '加载现有代码中…';
+          try {
+            const [css, js] = await Promise.all([
+              fetchSlot('/pack-static/site-custom/style.css'),
+              fetchSlot('/pack-static/site-custom/script.js'),
+            ]);
+            if (seq !== loadSeq) return;
+            cssTa.value = css;
+            jsTa.value = js;
+            cssTa.disabled = false;
+            jsTa.disabled = false;
+            ccSave.disabled = false;
+            ccReady = true;
+            status.textContent = '';
+          } catch (err) {
+            if (seq !== loadSeq) return;
+            ccReady = false;
+            cssTa.disabled = true;
+            jsTa.disabled = true;
+            ccSave.disabled = true;
+            if (ccRetry) ccRetry.classList.remove('hidden');
+            status.textContent = '加载现有代码失败（已禁用保存以防覆盖线上内容）：' + (err?.message ?? err);
+          }
+        }
+
+        if (ccRetry) ccRetry.addEventListener('click', loadCustomCode);
+        loadCustomCode();
+
         ccSave.addEventListener('click', async () => {
+          if (!ccReady) return;
           try {
             status.textContent = '保存中…';
             const pb = getPb();
