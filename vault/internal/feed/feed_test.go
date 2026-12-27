@@ -2,6 +2,7 @@ package feed
 
 import (
 	"encoding/json"
+	"encoding/xml"
 	"fmt"
 	"net/http/httptest"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	_ "github.com/cornworld/vanblog/pb_migrations"
+	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase"
 	"github.com/pocketbase/pocketbase/core"
 )
@@ -289,5 +291,131 @@ func TestGenerateJSONFeedAndLLMs(t *testing.T) {
 	}
 	if rec.Code != 404 {
 		t.Errorf("non-.md status = %d, want 404", rec.Code)
+	}
+}
+
+// setPostDates pins created/updated to fixed timestamps for feed-semantics
+// assertions. created/updated are autodate fields: record.Set() is a no-op
+// there, so use SetRaw (the supported route, see pocketbase
+// core/field_autodate.go) — a value different from the stored one survives
+// the autodate intercept on save.
+func setPostDates(t *testing.T, app core.App, title string, fields map[string]string) {
+	t.Helper()
+	col, err := app.FindCollectionByNameOrId("posts")
+	if err != nil {
+		t.Fatalf("find posts collection: %v", err)
+	}
+	r, err := app.FindFirstRecordByFilter(col, "title = {:title}", dbx.Params{"title": title})
+	if err != nil {
+		t.Fatalf("find post %q: %v", title, err)
+	}
+	for k, v := range fields {
+		r.SetRaw(k, v)
+	}
+	if err := app.Save(r); err != nil {
+		t.Fatalf("save post %q: %v", title, err)
+	}
+}
+
+// clearPostUpdated nulls the updated column via raw SQL. posts.updated is an
+// OnUpdate-only autodate field, so pb's create interception leaves it empty
+// until an update-path save runs; clearing here keeps the zero-updated state
+// deterministic regardless of any later re-save.
+func clearPostUpdated(t *testing.T, app core.App, title string) {
+	t.Helper()
+	_, err := app.DB().NewQuery("UPDATE posts SET updated = '' WHERE title = {:t}").
+		Bind(dbx.Params{"t": title}).Execute()
+	if err != nil {
+		t.Fatalf("clear updated of %q: %v", title, err)
+	}
+}
+
+// TestFeedTimestampsFollowUpdated pins the feed time semantics aligned with
+// upstream rss.provider.ts (updatedAt || createdAt): item pubDate / Atom entry
+// updated expose the article updated time and fall back to created when unset;
+// feed-level updated is the max of item updateds. Covers: no updated, updated
+// present, updated earlier than created (reported as-is, no clamping), and the
+// mixed-collection max.
+func TestFeedTimestampsFollowUpdated(t *testing.T) {
+	app := setupApp(t)
+	// Newest created, no updated -> item time falls back to created.
+	createPost(t, app, "NoUpdate")
+	setPostDates(t, app, "NoUpdate", map[string]string{"created": "2026-06-01 08:00:00.000Z"})
+	clearPostUpdated(t, app, "NoUpdate")
+	// Older created but a newer updated -> item and feed-level times take it.
+	createPost(t, app, "WithUpdate")
+	setPostDates(t, app, "WithUpdate", map[string]string{
+		"created": "2026-05-01 08:00:00.000Z",
+		"updated": "2027-01-01 00:00:00.000Z",
+	})
+	// Updated earlier than created -> reported as-is.
+	createPost(t, app, "EarlierUpdate")
+	setPostDates(t, app, "EarlierUpdate", map[string]string{
+		"created": "2026-04-01 08:00:00.000Z",
+		"updated": "2020-01-01 00:00:00.000Z",
+	})
+
+	rssData, err := GenerateRSS(app, 10)
+	if err != nil {
+		t.Fatalf("GenerateRSS: %v", err)
+	}
+	var rssDoc struct {
+		Channel struct {
+			LastBuildDate string `xml:"lastBuildDate"`
+			Items         []struct {
+				Title   string `xml:"title"`
+				PubDate string `xml:"pubDate"`
+			} `xml:"item"`
+		} `xml:"channel"`
+	}
+	if err := xml.Unmarshal(rssData, &rssDoc); err != nil {
+		t.Fatalf("unmarshal RSS: %v\n%s", err, rssData)
+	}
+	if want := "Fri, 01 Jan 2027 00:00:00 +0000"; rssDoc.Channel.LastBuildDate != want {
+		t.Errorf("RSS lastBuildDate = %q, want %q", rssDoc.Channel.LastBuildDate, want)
+	}
+	rssByTitle := make(map[string]string, len(rssDoc.Channel.Items))
+	for _, item := range rssDoc.Channel.Items {
+		rssByTitle[item.Title] = item.PubDate
+	}
+	for title, want := range map[string]string{
+		"NoUpdate":      "Mon, 01 Jun 2026 08:00:00 +0000", // zero updated falls back to created
+		"WithUpdate":    "Fri, 01 Jan 2027 00:00:00 +0000", // updated wins over created
+		"EarlierUpdate": "Wed, 01 Jan 2020 00:00:00 +0000", // updated earlier than created as-is
+	} {
+		if got := rssByTitle[title]; got != want {
+			t.Errorf("RSS item %q pubDate = %q, want %q", title, got, want)
+		}
+	}
+
+	atomData, err := GenerateAtom(app, 10)
+	if err != nil {
+		t.Fatalf("GenerateAtom: %v", err)
+	}
+	var atomDoc struct {
+		Updated string `xml:"updated"`
+		Entries []struct {
+			Title   string `xml:"title"`
+			Updated string `xml:"updated"`
+		} `xml:"entry"`
+	}
+	if err := xml.Unmarshal(atomData, &atomDoc); err != nil {
+		t.Fatalf("unmarshal Atom: %v\n%s", err, atomData)
+	}
+	if want := "2027-01-01T00:00:00Z"; atomDoc.Updated != want {
+		t.Errorf("Atom feed updated = %q, want %q", atomDoc.Updated, want)
+	}
+	atomByTitle := make(map[string]string, len(atomDoc.Entries))
+	for _, entry := range atomDoc.Entries {
+		atomByTitle[entry.Title] = entry.Updated
+	}
+	for title, want := range map[string]string{
+		"NoUpdate":      "2026-06-01T08:00:00Z", // zero updated falls back to created
+		"WithUpdate":    "2027-01-01T00:00:00Z", // updated wins over created
+		"EarlierUpdate": "2020-01-01T00:00:00Z", // updated earlier than created as-is
+	} {
+		if got := atomByTitle[title]; got != want {
+			t.Errorf("Atom entry %q updated = %q, want %q", title, got, want)
+		}
 	}
 }
