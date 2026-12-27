@@ -10,7 +10,11 @@ set -e
 PB_HTTP="127.0.0.1:8090"
 PB_DATA="${VANBLOG_DATA_DIR:-/pb_data}"
 RESTARTING_FLAG="/tmp/vanblog-restarting"
+CHILD_CRASHED_FLAG="/tmp/vanblog-child-crashed"
 PB_PID_FILE="/tmp/vanblog-pb.pid"
+MONITOR_INTERVAL="${VANBLOG_MONITOR_INTERVAL:-5}"
+MAIN_PID=$$
+SHUTTING_DOWN=0
 # Artalk sidecar PID; set by artalk-sidecar.sh when the site uses it.
 ARTALK_PID=""
 export VANBLOG_ENTRYPOINT=1
@@ -43,7 +47,7 @@ fi
 export GOGC="${VANBLOG_GOGC:-50}"
 
 # Clean stale flags from a previous run (e.g. container restarted without fresh /tmp)
-rm -f "$RESTARTING_FLAG" 2>/dev/null || true
+rm -f "$RESTARTING_FLAG" "$CHILD_CRASHED_FLAG" 2>/dev/null || true
 
 # --- VANBLOG_HTTP_ONLY: pick the TLS-less bootstrap config when set ---
 BOOTSTRAP_JSON="/etc/caddy/bootstrap.json"
@@ -75,12 +79,29 @@ wait_for() {
 
 # --- Cleanup on exit ---
 cleanup() {
+  if [ "$SHUTTING_DOWN" = "1" ]; then
+    return 0
+  fi
+  SHUTTING_DOWN=1
   echo "[vanblog] shutting down..."
-  kill "$MONITOR_PID" 2>/dev/null || true
-  kill $PB_PID $THEME_HOST_PID $CADDY_PID $PI_PROXY_PID ${ARTALK_PID:-} 2>/dev/null || true
-  wait $PB_PID $THEME_HOST_PID $CADDY_PID $PI_PROXY_PID ${ARTALK_PID:-} 2>/dev/null || true
+  [ -n "${MONITOR_PID:-}" ] && kill "$MONITOR_PID" 2>/dev/null || true
+  CURRENT_PB_PID=$(cat "$PB_PID_FILE" 2>/dev/null || echo "${PB_PID:-}")
+  for p in "$CURRENT_PB_PID" "${THEME_HOST_PID:-}" "${CADDY_PID:-}" "${PI_PROXY_PID:-}" "${ARTALK_PID:-}"; do
+    [ -n "$p" ] && kill "$p" 2>/dev/null || true
+  done
+  for p in "$CURRENT_PB_PID" "${THEME_HOST_PID:-}" "${CADDY_PID:-}" "${PI_PROXY_PID:-}" "${ARTALK_PID:-}"; do
+    [ -n "$p" ] && wait "$p" 2>/dev/null || true
+  done
+  rm -f "$CHILD_CRASHED_FLAG" "$RESTARTING_FLAG" 2>/dev/null || true
 }
-trap cleanup EXIT INT TERM
+on_signal() {
+  if [ -f "$CHILD_CRASHED_FLAG" ]; then
+    exit 1
+  fi
+  exit 0
+}
+trap cleanup EXIT
+trap on_signal INT TERM
 trap supervised_restart_pb USR1
 
 # === Caddy: bootstrap + admin API ===
@@ -222,20 +243,36 @@ supervised_restart_pb() {
   sleep 5
 }
 
-# 5. Background monitor: if any child crashes, kill the container
+# 5. Background monitor: if any child crashes, signal PID 1 to shut down non-zero
+is_alive() {
+  pid="$1"
+  [ -n "$pid" ] || return 1
+  kill -0 "$pid" 2>/dev/null || return 1
+  if [ -r "/proc/$pid/stat" ]; then
+    state=$(sed -E 's/^.*\) ([^ ]+).*/\1/' "/proc/$pid/stat" 2>/dev/null || true)
+    [ "$state" = "Z" ] && return 1
+  fi
+  return 0
+}
+notify_child_crash() {
+  echo "[vanblog] FATAL: $1 died — shutting down container"
+  touch "$CHILD_CRASHED_FLAG"
+  kill -TERM "$MAIN_PID" 2>/dev/null || true
+  exit 1
+}
 monitor_children() {
   while true; do
-    if ! kill -0 $CADDY_PID 2>/dev/null; then echo "[vanblog] FATAL: Caddy died"; exit 1; fi
+    if ! is_alive "$CADDY_PID"; then notify_child_crash "Caddy"; fi
     # Read current PB PID from file (updated by start_pocketbase on restart).
     # File-based IPC works across forked subshells; shell variables do not.
     if [ ! -f "$RESTARTING_FLAG" ]; then
       CURRENT_PB_PID=$(cat "$PB_PID_FILE" 2>/dev/null || echo "$PB_PID")
-      if ! kill -0 "$CURRENT_PB_PID" 2>/dev/null; then echo "[vanblog] FATAL: PocketBase died"; exit 1; fi
+      if ! is_alive "$CURRENT_PB_PID"; then notify_child_crash "PocketBase"; fi
     fi
-    if ! kill -0 $THEME_HOST_PID 2>/dev/null; then echo "[vanblog] FATAL: Theme Host died"; exit 1; fi
-    if ! kill -0 $PI_PROXY_PID 2>/dev/null; then echo "[vanblog] FATAL: pi model proxy died"; exit 1; fi
-    if [ -n "$ARTALK_PID" ] && ! kill -0 $ARTALK_PID 2>/dev/null; then echo "[vanblog] FATAL: Artalk died"; exit 1; fi
-    sleep 5
+    if ! is_alive "$THEME_HOST_PID"; then notify_child_crash "Theme Host"; fi
+    if ! is_alive "$PI_PROXY_PID"; then notify_child_crash "pi model proxy"; fi
+    if [ -n "${ARTALK_PID:-}" ] && ! is_alive "$ARTALK_PID"; then notify_child_crash "Artalk"; fi
+    sleep "$MONITOR_INTERVAL"
   done
 }
 monitor_children &
@@ -246,18 +283,20 @@ MONITOR_PID=$!
 echo "[vanblog] all services up, caddy bootstrap will be replaced by pb OnBootstrap hook"
 echo "[vanblog] container is in foreground wait mode"
 # Loop: SIGUSR1 (supervised restart) interrupts wait; resume waiting unless
-# Caddy actually exited.
+# Caddy actually exited or monitor_children flagged a fatal child crash.
 while true; do
-  wait $CADDY_PID 2>/dev/null || exit_code=$?
-  exit_code=${exit_code:-0}
+  exit_code=0
+  wait "$CADDY_PID" 2>/dev/null || exit_code=$?
+  if [ -f "$CHILD_CRASHED_FLAG" ]; then
+    exit 1
+  fi
   # If Caddy exited normally (exit code 0) or with a non-signal error,
   # the container should shut down. A signal interruption (exit code 128+N)
   # means a trap handler ran (e.g. supervised_restart_pb); keep waiting.
-  if [ $exit_code -lt 128 ]; then
+  if [ "$exit_code" -lt 128 ]; then
     echo "[vanblog] Caddy exited (code $exit_code), shutting down"
-    break
+    exit "$exit_code"
   fi
-  exit_code=0
   # Re-check Caddy is still alive before waiting again
-  kill -0 $CADDY_PID 2>/dev/null || { echo "[vanblog] Caddy exited during restart, shutting down"; break; }
+  is_alive "$CADDY_PID" || { echo "[vanblog] Caddy exited during restart, shutting down"; exit 1; }
 done

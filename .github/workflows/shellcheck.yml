@@ -38,3 +38,6 @@ jobs:
       # 卸载会删数据目录:备份保留、拒绝删除无效路径这两条行为要有回归保护。
       - name: vanblog.sh uninstall unit test
         run: bash scripts/test/vanblog-uninstall.test.sh
+      # 备份/恢复、Artalk 持久化挂载、entrypoint 崩溃监督、dev slot 清卷回归保护。
+      - name: vanblog ops & supervisor unit test
+        run: bash scripts/test/vanblog-ops.test.sh

@@ -81,19 +81,28 @@ dev_volumes() {
   printf '%s\n' "${out[@]}"
 }
 
-# Remove local pb_data and caddy_data directories, plus the dev data volumes.
+# Remove the dev Docker named volumes owned by this slot.
+# Does NOT delete repo-root pb_data/ or caddy_data/ (those are not mounted by
+# start_dev_container and may belong to a standalone local instance).
 # Usage: clean_data_dir [volume_suffix]
 clean_data_dir() {
-  local root; root="$(project_root)"
-  info "Removing old pb_data and caddy_data..."
-  rm -rf "$root/pb_data" "$root/caddy_data" 2>/dev/null || true
+  local suffix="${1:-}"
+  info "Removing dev data volumes${suffix:+ (slot ${suffix#-})}..."
   local v
   while IFS= read -r v; do
     if ! docker volume rm "$v" >/dev/null 2>&1; then
       warn "Volume $v still in use (stale container?) — not removed"
     fi
-  done < <(dev_volumes "${1:-}")
-  ok "Data directories and dev volumes cleaned"
+  done < <(dev_volumes "$suffix")
+  ok "Dev volumes cleaned"
+}
+
+# Opt-in helper for removing legacy repo-root bind-mount directories.
+clean_legacy_repo_data_dirs() {
+  local root; root="$(project_root)"
+  info "Removing legacy repo-root pb_data and caddy_data..."
+  rm -rf "$root/pb_data" "$root/caddy_data" 2>/dev/null || true
+  ok "Legacy repo-root data directories cleaned"
 }
 
 # Start a dev container with standard options. Dev is a prod substitute, so it
