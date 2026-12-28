@@ -213,6 +213,7 @@ func NewCommand() *cobra.Command {
 	root.AddCommand(&cobra.Command{
 		Use:   "build <directory>",
 		Short: "Build local Pack artifacts for production runtime",
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			item, err := pack.LoadLocal(args[0])
 			if err != nil {
@@ -227,6 +228,9 @@ func NewCommand() *cobra.Command {
 			}
 			if _, err := os.Stat(filepath.Join(directory, "schema.ts")); os.IsNotExist(err) {
 				fmt.Fprintf(cmd.OutOrStdout(), "built artifacts for %s\n", item.Name)
+				if _, warnings, warnErr := pack.RuntimeLoadableV0([]pack.Pack{item}); warnErr == nil && len(warnings) > 0 {
+					fmt.Fprintf(cmd.OutOrStdout(), "note: %s contains frontend source that requires rebuilding the app/theme image; pack build only compiles schema.ts\n", item.Name)
+				}
 				return nil
 			} else if err != nil {
 				return err

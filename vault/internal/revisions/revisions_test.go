@@ -598,3 +598,37 @@ func TestCleanupSkippedWhenSiteUnreadable(t *testing.T) {
 		t.Fatalf("revisions with site unreadable = %d, want 51 (captured, not pruned)", len(revs))
 	}
 }
+
+// TestListSortsBeforeLimit guards CORN-17 #124: List(postID, limit) must sort
+// newest-first in SQL before applying LIMIT so small limits return the latest
+// revision instead of the oldest rows.
+func TestListSortsBeforeLimit(t *testing.T) {
+	app := setupApp(t)
+	mgr := New(app)
+	post := createTestPost(t, app, "v1", "body-1", "published")
+
+	for i, title := range []string{"rev-oldest", "rev-middle", "rev-newest"} {
+		if i > 0 {
+			time.Sleep(15 * time.Millisecond)
+		}
+		post.Set("title", title)
+		if err := mgr.CaptureBeforeUpdate(post, ReasonManual, ""); err != nil {
+			t.Fatalf("capture %s: %v", title, err)
+		}
+	}
+
+	got, err := mgr.List(post.Id, 1)
+	if err != nil {
+		t.Fatalf("List(1): %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("len(List(1)) = %d, want 1", len(got))
+	}
+	snap, err := ExtractSnapshot(got[0])
+	if err != nil {
+		t.Fatalf("ExtractSnapshot: %v", err)
+	}
+	if snap.Title != "rev-newest" {
+		t.Fatalf("List(1) returned %q, want newest %q", snap.Title, "rev-newest")
+	}
+}

@@ -209,20 +209,26 @@ func TestS3Integration_BadEndpoint(t *testing.T) {
 	}
 }
 
-// fsysCleanup deletes a single object so the test is re-runnable. Uses a
-// fresh filesystem.System so we don't depend on the closed test instance.
+// fsysCleanup deletes only the key (or record prefix ending in "/") created by
+// the current test, never a shared bucket-wide prefix.
 func fsysCleanup(t *testing.T, endpoint, accessKey, secretKey, bucket, key string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	_ = ctx // pb's filesystem.System doesn't take ctx on Delete; ignored
+	if os.Getenv("S3_TEST_NOCLEANUP") != "" || key == "" {
+		return
+	}
 	f, err := filesystem.NewS3(bucket, "us-east-1", endpoint, accessKey, secretKey, true)
 	if err != nil {
 		return
 	}
 	defer f.Close()
-	if errs := f.DeletePrefix("integration-test/"); len(errs) > 0 {
-		t.Logf("cleanup: DeletePrefix errors: %v", errs)
+	if strings.HasSuffix(key, "/") {
+		if errs := f.DeletePrefix(key); len(errs) > 0 {
+			t.Logf("cleanup: DeletePrefix(%q) errors: %v", key, errs)
+		}
+		return
+	}
+	if err := f.Delete(key); err != nil {
+		t.Logf("cleanup: Delete(%q) error: %v", key, err)
 	}
 }
 

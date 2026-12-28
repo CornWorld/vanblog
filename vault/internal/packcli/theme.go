@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cornworld/vanblog/internal/theme"
 	"github.com/spf13/cobra"
 )
 
@@ -489,22 +490,10 @@ func runThemeSettings(cmd *cobra.Command, name string, pairs []string) error {
 	if token == "" {
 		return fmt.Errorf("writing theme settings requires VANBLOG_ADMIN_TOKEN (a users authRefresh token)")
 	}
-	values := map[string]any{}
-	for _, pair := range pairs {
-		key, raw, ok := strings.Cut(pair, "=")
-		if !ok || key == "" {
-			return fmt.Errorf("bad pair %q (want key=value)", pair)
-		}
-		// Boolean literals map to bool; everything else stays a string —
-		// string/text/select are stringly typed in the DSL anyway.
-		switch strings.ToLower(raw) {
-		case "true":
-			values[key] = true
-		case "false":
-			values[key] = false
-		default:
-			values[key] = raw
-		}
+	schema := fetchThemeSettingsSchema(base, name)
+	values, err := parseThemeSettingPairs(pairs, schema)
+	if err != nil {
+		return err
 	}
 	payload, err := json.Marshal(map[string]any{"values": values})
 	if err != nil {
@@ -527,4 +516,75 @@ func runThemeSettings(cmd *cobra.Command, name string, pairs []string) error {
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "saved theme %q settings: %s\n", name, errBody)
 	return nil
+}
+
+// fetchThemeSettingsSchema resolves the target theme's SettingSpec map from PB's
+// /api/themes endpoint, falling back to local theme.json when reachable.
+func fetchThemeSettingsSchema(base, name string) map[string]theme.SettingSpec {
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, base+"/api/themes", nil)
+	if err == nil {
+		resp, err := http.DefaultClient.Do(req)
+		if err == nil {
+			defer resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				var out struct {
+					Themes []struct {
+						Name     string                       `json:"name"`
+						Settings map[string]theme.SettingSpec `json:"settings"`
+					} `json:"themes"`
+				}
+				if json.NewDecoder(resp.Body).Decode(&out) == nil {
+					for _, t := range out.Themes {
+						if t.Name == name && t.Settings != nil {
+							return t.Settings
+						}
+					}
+				}
+			}
+		}
+	}
+	if dir := theme.ResolveDir(name); dir != "" {
+		return theme.ReadSettingsSchema(dir)
+	}
+	return nil
+}
+
+// parseThemeSettingPairs parses key=value CLI arguments using the theme's
+// declared setting schema so string/text/select keys preserve literal values
+// such as "TRUE" or "false" instead of coercing them into booleans.
+func parseThemeSettingPairs(pairs []string, schema map[string]theme.SettingSpec) (map[string]any, error) {
+	values := make(map[string]any, len(pairs))
+	for _, pair := range pairs {
+		key, raw, ok := strings.Cut(pair, "=")
+		if !ok || key == "" {
+			return nil, fmt.Errorf("bad pair %q (want key=value)", pair)
+		}
+		if spec, known := schema[key]; known {
+			switch spec.Type {
+			case "boolean":
+				switch strings.ToLower(raw) {
+				case "true":
+					values[key] = true
+				case "false":
+					values[key] = false
+				default:
+					return nil, fmt.Errorf("setting %q expects boolean (true/false), got %q", key, raw)
+				}
+			default:
+				values[key] = raw
+			}
+			continue
+		}
+		// Unknown key (or schema unavailable): only coerce exact lowercase
+		// JSON boolean literals; uppercase "TRUE"/"FALSE" stays a string.
+		switch raw {
+		case "true":
+			values[key] = true
+		case "false":
+			values[key] = false
+		default:
+			values[key] = raw
+		}
+	}
+	return values, nil
 }

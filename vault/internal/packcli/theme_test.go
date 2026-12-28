@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/cornworld/vanblog/internal/theme"
 )
 
 // writeThemeTree creates a minimal built theme tree at dir/name.
@@ -164,5 +166,34 @@ func TestRemoveTheme(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(user, "mine")); !os.IsNotExist(err) {
 		t.Fatal("user theme dir still exists after remove")
+	}
+}
+
+// TestParseThemeSettingPairsRespectsSchema guards CORN-17 #110: text/string/
+// select settings must keep literal "TRUE"/"false" as strings, while boolean
+// settings parse booleans and reject invalid non-boolean input.
+func TestParseThemeSettingPairsRespectsSchema(t *testing.T) {
+	schema := map[string]theme.SettingSpec{
+		"footerText": {Type: "text"},
+		"mode":       {Type: "select", Values: []string{"true", "false"}},
+		"showToc":    {Type: "boolean"},
+	}
+
+	got, err := parseThemeSettingPairs([]string{"footerText=TRUE", "mode=false", "showToc=TRUE"}, schema)
+	if err != nil {
+		t.Fatalf("parseThemeSettingPairs: %v", err)
+	}
+	if s, ok := got["footerText"].(string); !ok || s != "TRUE" {
+		t.Fatalf("footerText = %#v, want string \"TRUE\"", got["footerText"])
+	}
+	if s, ok := got["mode"].(string); !ok || s != "false" {
+		t.Fatalf("mode = %#v, want string \"false\"", got["mode"])
+	}
+	if b, ok := got["showToc"].(bool); !ok || !b {
+		t.Fatalf("showToc = %#v, want bool true", got["showToc"])
+	}
+
+	if _, err := parseThemeSettingPairs([]string{"showToc=maybe"}, schema); err == nil {
+		t.Fatal("expected error for invalid boolean literal on boolean schema key")
 	}
 }

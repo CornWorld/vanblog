@@ -18,7 +18,8 @@ import (
 var ErrDisplayOptionAbsent = errors.New("site: displayOptions key absent")
 
 // DisplayNumber reads displayOptions[key] as a JSON number.
-//   - key absent or non-numeric → (0, ErrDisplayOptionAbsent)
+//   - key absent or null → (0, ErrDisplayOptionAbsent)
+//   - key present with non-numeric type (e.g. "30") → (0, error)
 //   - site record unreadable or displayOptions unparsable → (0, err)
 //
 // Callers own the clamping and the failure semantics (default vs fail-closed);
@@ -35,9 +36,13 @@ func DisplayNumber(app core.App, key string) (float64, error) {
 			return 0, fmt.Errorf("site: displayOptions unparsable: %w", err)
 		}
 	}
-	v, ok := opts[key].(float64)
-	if !ok {
+	rawVal, exists := opts[key]
+	if !exists || rawVal == nil {
 		return 0, ErrDisplayOptionAbsent
+	}
+	v, ok := rawVal.(float64)
+	if !ok {
+		return 0, fmt.Errorf("site: displayOptions.%s has non-numeric type %T", key, rawVal)
 	}
 	return v, nil
 }

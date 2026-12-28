@@ -327,40 +327,35 @@ func readRSS() uint64 {
 	return 0
 }
 
+// cgroupUnlimitedThreshold distinguishes Linux cgroup v1's "unlimited" sentinel
+// (near 2^63, e.g. PAGE_COUNTER_MAX * PAGE_SIZE = 9223372036854771712) from
+// genuine container limits (including >8 GiB hosts such as 16/64/256 GiB).
+const cgroupUnlimitedThreshold uint64 = 1 << 50 // 1 PiB
+
+func parseCgroupMemoryLimit(raw string, isV2 bool) uint64 {
+	val := strings.TrimSpace(raw)
+	if isV2 && val == "max" {
+		return 0
+	}
+	limit, err := strconv.ParseUint(val, 10, 64)
+	if err != nil || limit == 0 || limit >= cgroupUnlimitedThreshold {
+		return 0
+	}
+	return limit
+}
+
 // readCgroupLimit reads the cgroup memory limit. Tries cgroup v2 first
 // (memory.max), then v1 (memory.limit_in_bytes). Returns 0 if no limit
 // is set or cgroups are unavailable.
 func readCgroupLimit() uint64 {
 	// cgroup v2: /sys/fs/cgroup/memory.max
-	v2data, err := os.ReadFile("/sys/fs/cgroup/memory.max")
-	if err == nil {
-		val := strings.TrimSpace(string(v2data))
-		if val == "max" {
-			return 0 // no limit
-		}
-		if limit, err := strconv.ParseUint(val, 10, 64); err == nil {
-			// cgroup v1 no-limit sentinel: values near 2^63
-			if limit > 8589934592 { // > 8GB → treat as no limit
-				return 0
-			}
-			return limit
-		}
+	if v2data, err := os.ReadFile("/sys/fs/cgroup/memory.max"); err == nil {
+		return parseCgroupMemoryLimit(string(v2data), true)
 	}
 
 	// cgroup v1: /sys/fs/cgroup/memory/memory.limit_in_bytes
-	v1data, err := os.ReadFile("/sys/fs/cgroup/memory/memory.limit_in_bytes")
-	if err == nil {
-		val := strings.TrimSpace(string(v1data))
-		if limit, err := strconv.ParseUint(val, 10, 64); err == nil {
-			// cgroup v1 uses a huge sentinel (near 2^63 or page-count-based)
-			// to represent "no limit". Anything > 8GB is almost certainly
-			// a no-limit sentinel for a container that would realistically
-			// be capped at a few GB.
-			if limit > 8589934592 {
-				return 0
-			}
-			return limit
-		}
+	if v1data, err := os.ReadFile("/sys/fs/cgroup/memory/memory.limit_in_bytes"); err == nil {
+		return parseCgroupMemoryLimit(string(v1data), false)
 	}
 
 	return 0

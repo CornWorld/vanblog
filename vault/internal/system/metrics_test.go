@@ -120,3 +120,27 @@ func TestHandleMetricsCrossDayOrder(t *testing.T) {
 		t.Fatalf("samples = %+v, want [today-1, today-2]", resp.Samples)
 	}
 }
+
+// TestParseCgroupMemoryLimitLargeContainers guards CORN-17 #108: finite limits
+// larger than 8 GiB must be preserved instead of zeroed out, while cgroup v2
+// "max" and v1 ~2^63 sentinels map to 0 (unlimited).
+func TestParseCgroupMemoryLimitLargeContainers(t *testing.T) {
+	const gib12 uint64 = 12 * 1024 * 1024 * 1024
+	const gib64 uint64 = 64 * 1024 * 1024 * 1024
+
+	if got := parseCgroupMemoryLimit("max\n", true); got != 0 {
+		t.Fatalf("v2 max = %d, want 0", got)
+	}
+	if got := parseCgroupMemoryLimit("12884901888\n", true); got != gib12 {
+		t.Fatalf("v2 12 GiB = %d, want %d", got, gib12)
+	}
+	if got := parseCgroupMemoryLimit("68719476736\n", false); got != gib64 {
+		t.Fatalf("v1 64 GiB = %d, want %d", got, gib64)
+	}
+	if got := parseCgroupMemoryLimit("9223372036854771712\n", false); got != 0 {
+		t.Fatalf("v1 unlimited sentinel = %d, want 0", got)
+	}
+	if got := parseCgroupMemoryLimit("not-a-number", true); got != 0 {
+		t.Fatalf("invalid = %d, want 0", got)
+	}
+}

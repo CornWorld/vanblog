@@ -67,13 +67,11 @@ func validSettingType(t string) bool {
 //     select→one of Values); a violation fails the whole write.
 func ValidateSettingsValues(schema map[string]SettingSpec, incoming map[string]any) (map[string]any, error) {
 	out := make(map[string]any, len(incoming))
-	total := 0
 	for key, value := range incoming {
 		blob, err := json.Marshal(value)
 		if err != nil || len(blob) > settingValueMaxBytes {
 			return nil, fmt.Errorf("setting %q exceeds %d bytes or is not a JSON value", key, settingValueMaxBytes)
 		}
-		total += len(blob)
 		spec, known := schema[key]
 		if !known {
 			if !isSettingValuePrimitive(value) {
@@ -103,10 +101,24 @@ func ValidateSettingsValues(schema map[string]SettingSpec, incoming map[string]a
 			out[key] = s
 		}
 	}
-	if total > settingsTotalMaxBytes {
-		return nil, fmt.Errorf("settings total exceeds %d bytes", settingsTotalMaxBytes)
+	if err := ValidateMergedSettingsSize(out); err != nil {
+		return nil, err
 	}
 	return out, nil
+}
+
+// ValidateMergedSettingsSize enforces settingsTotalMaxBytes on the serialized
+// JSON object (keys + values + framing) so multi-step partial updates cannot
+// exceed the 256 KiB total budget.
+func ValidateMergedSettingsSize(values map[string]any) error {
+	blob, err := json.Marshal(values)
+	if err != nil {
+		return fmt.Errorf("settings object is not valid JSON: %w", err)
+	}
+	if len(blob) > settingsTotalMaxBytes {
+		return fmt.Errorf("settings total exceeds %d bytes", settingsTotalMaxBytes)
+	}
+	return nil
 }
 
 // filterStoredValues drops stored values outside the DSL's value space

@@ -24,8 +24,9 @@ import (
 // names against it before probing the filesystem, so a name containing path
 // separators or ".." segments can never escape the themes roots.
 var (
-	themeNamePattern = regexp.MustCompile(`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`)
-	themeSettingsMu  sync.Mutex
+	themeNamePattern    = regexp.MustCompile(`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`)
+	themeSettingsMu     sync.Mutex
+	errSettingsTooLarge = errors.New("theme settings exceed total size limit")
 )
 
 // New registers theme enumeration route and site theme-switch hooks on PB.
@@ -214,6 +215,9 @@ func handleSaveThemeSettings(e *core.RequestEvent) error {
 			return err
 		}
 		merged = MergeSettings(schema, stored, validated)
+		if err := ValidateMergedSettingsSize(merged); err != nil {
+			return errors.Join(errSettingsTooLarge, err)
+		}
 
 		col, err := txApp.FindCachedCollectionByNameOrId("theme_settings")
 		if err != nil {
@@ -234,6 +238,9 @@ func handleSaveThemeSettings(e *core.RequestEvent) error {
 	})
 	themeSettingsMu.Unlock()
 	if txErr != nil {
+		if errors.Is(txErr, errSettingsTooLarge) {
+			return e.BadRequestError(txErr.Error(), "")
+		}
 		return e.Error(http.StatusInternalServerError, txErr.Error(), "")
 	}
 

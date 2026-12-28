@@ -33,9 +33,13 @@ func GenerateSitemap(baseURL string, urls []URL) ([]byte, error) {
 
 	entries := make([]sitemapURL, len(urls))
 	for i, u := range urls {
+		lastMod := ""
+		if !u.LastMod.IsZero() {
+			lastMod = u.LastMod.Format("2006-01-02")
+		}
 		entries[i] = sitemapURL{
 			Loc:        u.Loc,
-			LastMod:    u.LastMod.Format("2006-01-02"),
+			LastMod:    lastMod,
 			ChangeFreq: u.ChangeFreq,
 			Priority:   fmt.Sprintf("%.1f", u.Priority),
 		}

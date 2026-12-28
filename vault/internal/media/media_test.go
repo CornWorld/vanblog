@@ -225,3 +225,41 @@ func TestHealSiteSecrets_MovesResidualPublicSecrets(t *testing.T) {
 		t.Errorf("second heal re-dirtied site.s3Config: %q", raw)
 	}
 }
+
+// TestDedupeOnUploadExcludesSelfWithDescIndex guards CORN-17 #105: even when a
+// descending (sign, created DESC) index causes the newest record to be scanned
+// first, dedupeOnUpload must exclude record.Id and still delete the duplicate.
+func TestDedupeOnUploadExcludesSelfWithDescIndex(t *testing.T) {
+	app := setupApp(t)
+	if _, err := app.DB().NewQuery("CREATE INDEX idx_media_sign_created_desc ON media (sign, created DESC)").Execute(); err != nil {
+		t.Fatalf("create desc index: %v", err)
+	}
+	mgr := New(app)
+
+	content := []byte("same-image-bytes-for-dedup-test")
+	sign := ComputeSign(content)
+
+	first, err := mgr.CreateRecord(sign, "img", "local", "image/png", "", nil)
+	if err != nil {
+		t.Fatalf("create first: %v", err)
+	}
+	second, err := mgr.CreateRecord(sign, "img", "local", "image/png", "", nil)
+	if err != nil {
+		t.Fatalf("create second: %v", err)
+	}
+
+	got, err := findOldestDuplicate(app, sign, second.Id)
+	if err != nil {
+		t.Fatalf("findOldestDuplicate: %v", err)
+	}
+	if got == nil || got.Id != first.Id {
+		t.Fatalf("findOldestDuplicate(exclude=%s) = %v, want %s", second.Id, got, first.Id)
+	}
+	oldest, err := FindDuplicateByContent(app, content)
+	if err != nil {
+		t.Fatalf("FindDuplicateByContent: %v", err)
+	}
+	if oldest == nil || oldest.Id != first.Id {
+		t.Fatalf("FindDuplicateByContent = %v, want oldest %s", oldest, first.Id)
+	}
+}

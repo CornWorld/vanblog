@@ -9,6 +9,7 @@ import (
 	"log/slog"
 
 	"github.com/cornworld/vanblog/internal/site"
+	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 )
 
@@ -98,12 +99,12 @@ func (m *Manager) dedupeOnUpload(e *core.RecordEvent) error {
 		return e.Next()
 	}
 
-	existing, err := m.CheckDuplicate(content)
+	existing, err := findOldestDuplicate(m.app, sign, record.Id)
 	if err != nil {
 		slog.Warn("[media] dedup: query failed", "err", err)
 		return e.Next()
 	}
-	if existing == nil || existing.Id == record.Id {
+	if existing == nil {
 		return e.Next()
 	}
 
@@ -155,26 +156,35 @@ func (m *Manager) reapplyS3Backend() {
 	}
 }
 
+// findOldestDuplicate returns the deterministically oldest media record with
+// the given content hash sign, optionally excluding excludeID so a freshly
+// saved record never matches itself when an index orders newer rows first.
+func findOldestDuplicate(app core.App, sign, excludeID string) (*core.Record, error) {
+	filter := "sign={:sign}"
+	params := dbx.Params{"sign": sign}
+	if excludeID != "" {
+		filter = "sign={:sign} && id!={:excludeID}"
+		params["excludeID"] = excludeID
+	}
+	records, err := app.FindRecordsByFilter("media", filter, "+created,+id", 1, 0, params)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("media: query failed: %w", err)
+	}
+	if len(records) == 0 {
+		return nil, nil
+	}
+	return records[0], nil
+}
+
 // FindDuplicateByContent returns an existing media record whose stored bytes
 // hash identically to data, or nil if none. Migration/ingest callers use it to
 // reuse already-stored media instead of creating records the dedup hook would
 // immediately delete. Stateless: does NOT call New(app) or register any hooks.
 func FindDuplicateByContent(app core.App, data []byte) (*core.Record, error) {
-	sign := ComputeSign(data)
-
-	record, err := app.FindFirstRecordByFilter(
-		"media",
-		"sign={:sign}",
-		map[string]any{"sign": sign},
-	)
-	if err != nil {
-		// Distinguish "no matching record" from real DB errors (e.g. db locked)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil // not found = not duplicate
-		}
-		return nil, fmt.Errorf("media: query failed: %w", err)
-	}
-	return record, nil
+	return findOldestDuplicate(app, ComputeSign(data), "")
 }
 
 // CheckDuplicate looks up an existing media record by content-hash sign.

@@ -280,11 +280,53 @@ func (m *Manager) handleWriteFile(e *core.RequestEvent) error {
 		slog.Error("mcp write_file: mkdir failed", "path", req.Path, "err", err)
 		return e.JSON(http.StatusInternalServerError, map[string]any{"ok": false, "error": "file operation failed"})
 	}
-	if err := os.WriteFile(abs, []byte(req.Content), 0o600); err != nil {
+	if err := atomicWriteFile(abs, []byte(req.Content), 0o600); err != nil {
 		slog.Error("mcp write_file: write failed", "path", req.Path, "err", err)
 		return e.JSON(http.StatusInternalServerError, map[string]any{"ok": false, "error": "file operation failed"})
 	}
 	return e.JSON(http.StatusOK, map[string]any{"ok": true})
+}
+
+// atomicWriteFile writes data to a temp file in the target directory, syncs
+// and closes it, then atomically replaces path so a partial write error never
+// truncates or corrupts an existing theme file.
+func atomicWriteFile(path string, data []byte, defaultPerm os.FileMode) error {
+	perm := defaultPerm
+	if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() {
+		perm = fi.Mode().Perm()
+	}
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".vanblog-mcp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 // pb_schema (GET only): ?collection=<name> → {ok, collection:{name,type,fields,...}}
