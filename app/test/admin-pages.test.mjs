@@ -622,12 +622,16 @@ test('CORN-17 #08: custom-code save is blocked while pending or on load failure,
   }
 });
 
-test('Governance: edit/[id].astro & site.astro have zero executable <script is:inline> and brace-aware scanner handles => in attributes', () => {
+test('Governance: edit/[id].astro, site.astro & users.astro have zero executable <script is:inline> and brace-aware scanner handles => in attributes', () => {
   // Real repo admin dir must pass the ratchet guard with 0 violations
   assert.deepEqual(checkAdminInlineScripts(), []);
 
-  // Verify edit/[id].astro & site.astro themselves contain no non-JSON is:inline blocks
-  for (const [label, src] of [['edit/[id].astro', EDIT_ASTRO], ['site.astro', SITE_ASTRO]]) {
+  const USERS_ASTRO = readFileSync(new URL('../src/pages/admin/users.astro', import.meta.url), 'utf8');
+  for (const [label, src] of [
+    ['edit/[id].astro', EDIT_ASTRO],
+    ['site.astro', SITE_ASTRO],
+    ['users.astro', USERS_ASTRO],
+  ]) {
     const inlineExec = scanScriptTags(src).filter(
       (t) => /\bis:inline\b/.test(t.attrs) && !/application\/json/i.test(t.attrs),
     );
@@ -640,4 +644,52 @@ test('Governance: edit/[id].astro & site.astro have zero executable <script is:i
   assert.equal(tags.length, 1);
   assert.match(tags[0].attrs, /\bis:inline\b/);
   assert.ok(tags[0].body.split('\n').length > 20);
+});
+
+test('CORN-17 #117 & #52: edit/[id].astro uses single delegated tag listener and preserves untouched custom meta types', () => {
+  // #117: addTagChip must not bind its own click handler on top of tagChips delegation
+  const addTagFn = EDIT_ASTRO.slice(EDIT_ASTRO.indexOf('function addTagChip'), EDIT_ASTRO.indexOf('tagChips.addEventListener'));
+  assert.doesNotMatch(addTagFn, /addEventListener\(['"]click['"]/, 'addTagChip must rely on delegated tagChips click listener');
+
+  // #52: untouched meta rows must preserve original value types via WeakMap
+  assert.match(EDIT_ASTRO, /origMetaValues\.has\(el\)/, 'collectMeta must return untouched original typed values');
+});
+
+test('CORN-17 #53, #86, #131, #132: site settings binding, users adminCount sync, terminal retry cap, and revalidate null guard', async () => {
+  // #53: theme-settings save targets data-settings-theme on the rendered fieldset
+  assert.match(SITE_ASTRO, /id="theme-settings-fieldset"[^>]*data-settings-theme=\{currentTheme\}/);
+  assert.match(SITE_ASTRO, /fieldset\?\.dataset\.settingsTheme/);
+
+  // #86: users.astro updates tr.dataset.role and adminCount on role change and deletion
+  const usersSrc = readFileSync(new URL('../src/pages/admin/users.astro', import.meta.url), 'utf8');
+  assert.match(usersSrc, /tr\.dataset\.role\s*=\s*newRole/);
+  assert.match(usersSrc, /adminCount\s*=\s*Math\.max\(0,\s*adminCount\s*-\s*1\)/);
+  assert.match(usersSrc, /adminCount\s*\+=\s*1/);
+
+  // #131: terminal.astro only retries while WebSocket.CONNECTING with a bounded timeout
+  const termSrc = readFileSync(new URL('../src/pages/admin/terminal.astro', import.meta.url), 'utf8');
+  assert.match(termSrc, /WebSocket\.CONNECTING/);
+  assert.match(termSrc, /MAX_CONNECT_WAIT_MS/);
+
+  // #132: POST /api/revalidate with JSON `null` returns 400 (never throws TypeError)
+  const { POST } = await import('../src/pages/api/revalidate.ts');
+  const resNull = await POST({
+    request: new Request('http://127.0.0.1/api/revalidate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: 'null',
+    }),
+    cache: { enabled: false, invalidate: async () => {} },
+  });
+  assert.equal(resNull.status, 400);
+
+  const resArr = await POST({
+    request: new Request('http://127.0.0.1/api/revalidate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '[]',
+    }),
+    cache: { enabled: false, invalidate: async () => {} },
+  });
+  assert.equal(resArr.status, 400);
 });

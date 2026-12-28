@@ -3,9 +3,17 @@ export interface TextSegment {
   match: boolean;
 }
 
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /**
  * Split text into alternating plain/matched segments (case-insensitive) for
  * safe React/Astro `<mark>` rendering without `dangerouslySetInnerHTML`.
+ *
+ * Uses a Unicode case-insensitive RegExp directly against `src` so characters
+ * whose UTF-16 length expands under `.toLowerCase()` (e.g. U+0130 `İ` -> `i\u0307`)
+ * never shift highlight slice indices.
  */
 export function splitHighlightSegments(
   text: string | null | undefined,
@@ -16,26 +24,23 @@ export function splitHighlightSegments(
   const q = (query ?? '').trim();
   if (!q) return [{ text: src, match: false }];
 
-  const lowerSrc = src.toLowerCase();
-  const lowerQ = q.toLowerCase();
-  const qLen = lowerQ.length;
-  if (qLen === 0) return [{ text: src, match: false }];
-
+  const re = new RegExp(escapeRegExp(q), 'giu');
   const out: TextSegment[] = [];
   let cursor = 0;
-  while (cursor < src.length) {
-    const idx = lowerSrc.indexOf(lowerQ, cursor);
-    if (idx < 0) {
-      out.push({ text: src.slice(cursor), match: false });
-      break;
-    }
+  for (const m of src.matchAll(re)) {
+    const idx = m.index ?? -1;
+    const hit = m[0];
+    if (idx < 0 || !hit) continue;
     if (idx > cursor) {
       out.push({ text: src.slice(cursor, idx), match: false });
     }
-    out.push({ text: src.slice(idx, idx + qLen), match: true });
-    cursor = idx + qLen;
+    out.push({ text: hit, match: true });
+    cursor = idx + hit.length;
   }
-  return out;
+  if (cursor < src.length) {
+    out.push({ text: src.slice(cursor), match: false });
+  }
+  return out.length > 0 ? out : [{ text: src, match: false }];
 }
 
 export function isEditableTarget(target: unknown): boolean {

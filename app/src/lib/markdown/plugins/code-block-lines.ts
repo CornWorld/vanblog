@@ -27,11 +27,7 @@ function cloneWithChildren(node: Element, children: ElementContent[]): Element {
   return { ...node, properties: { ...node.properties }, children };
 }
 
-/**
- * 把一组子节点按行分组:文本里的换行开启新行;跨行的元素按行克隆成多份,样式跟着走。
- * 换行本身不保留。末尾的空行(源码以换行结尾)不单独成行。
- */
-export function splitChildrenByLines(children: ElementContent[]): ElementContent[][] {
+function splitChildrenByLinesRaw(children: ElementContent[]): ElementContent[][] {
   const lines: ElementContent[][] = [[]];
   for (const child of children) {
     if (child.type === "text") {
@@ -40,15 +36,28 @@ export function splitChildrenByLines(children: ElementContent[]): ElementContent
         if (part) lines[lines.length - 1].push({ type: "text", value: part });
       });
     } else if (child.type === "element") {
-      splitChildrenByLines(child.children).forEach((line, index) => {
+      const nested = splitChildrenByLinesRaw(child.children);
+      nested.forEach((line, index) => {
         if (index > 0) lines.push([]);
-        const content = line.length ? line : [{ type: "text" as const, value: "" }];
-        lines[lines.length - 1].push(cloneWithChildren(child, content));
+        if (line.length > 0) {
+          lines[lines.length - 1].push(cloneWithChildren(child, line));
+        } else if (index === 0 || index < nested.length - 1) {
+          lines[lines.length - 1].push(cloneWithChildren(child, [{ type: "text", value: "" }]));
+        }
       });
     } else {
       lines[lines.length - 1].push(child);
     }
   }
+  return lines;
+}
+
+/**
+ * 把一组子节点按行分组:文本里的换行开启新行;跨行的元素按行克隆成多份,样式跟着走。
+ * 换行本身不保留。只在最外层移除源码结尾换行带来的末尾空行,内部递归保留行分隔。
+ */
+export function splitChildrenByLines(children: ElementContent[]): ElementContent[][] {
+  const lines = splitChildrenByLinesRaw(children);
   if (lines.length > 1 && lines[lines.length - 1].length === 0) {
     lines.pop();
   }

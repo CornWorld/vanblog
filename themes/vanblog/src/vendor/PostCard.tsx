@@ -170,6 +170,7 @@ export default function (props: {
         <SubTitle
           views={props.views}
           showViews={props.showViews}
+          locked={lock}
           readingStats={effectiveReadingStats}
           openArticleLinksInNewWindow={props.openArticleLinksInNewWindow}
           type={props.type}

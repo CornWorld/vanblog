@@ -243,7 +243,9 @@ const paletteTypeMap = buildPaletteTypeMap(palettes.data ?? []);
     <ToastProviderIsland client:load />
     {/* 列表页文章卡的评论数按 Artalk stats 实填(没配评论服务时不挂) */}
     {cardLayout.commentsServer && <CommentCountFiller client:idle server={cardLayout.commentsServer} site={cardLayout.commentsSite} />}
-    {bannerUrl && <img src={bannerUrl} alt="" class="mx-auto mt-2 max-w-4xl px-4" loading="eager" />}
+    {bannerUrl && ((Astro.props.path ?? Astro.url.pathname).replace(/^\/themes\/[^/]+/, '') === '/' || (Astro.props.path ?? Astro.url.pathname).replace(/^\/themes\/[^/]+/, '') === '') && (
+      <img src={bannerUrl} alt="" class="mx-auto mt-2 max-w-4xl px-4" loading="eager" />
+    )}
     <div class="mx-auto lg:px-6 md:py-4 py-2 px-2 md:px-4 text-gray-700">
       <div class="flex mx-auto justify-center">
         <div class="shrink grow md:max-w-3xl xl:max-w-4xl w-full vanblog-main">

@@ -142,6 +142,17 @@ export async function fetchPalettes(): Promise<PaletteMeta[]> {
   }
 }
 
+/** Night-time auto-dark window (18:00–08:00, exclusive of 18:00), matching buildThemeInitScript. */
+function isAutoNight(): boolean {
+  const h = new Date().getHours();
+  return h > 18 || h < 8;
+}
+
+/** Auto mode dark check: night hours OR OS dark preference (matches buildThemeInitScript & vendored ThemeButton). */
+export function autoPrefersDark(): boolean {
+  return isAutoNight() || systemPrefersDark();
+}
+
 /**
  * Apply a palette selection in the browser: persist it (localStorage), toggle
  * `html.dark` by the palette's `type`, swap the `link[data-vanblog-palette]`
@@ -154,7 +165,7 @@ export function applyPalette(
 ): void {
   const { sitePalette, palettes = [] } = opts;
   const isSystem = name === SYSTEM_PALETTE || name === "default";
-  // system/default = no persisted preference: site palette + OS light/dark.
+  // system/default = no persisted preference: site palette + auto (night/OS) light/dark.
   if (isSystem) {
     clearPalette();
     // 陈旧三态键一并清除:palette=system 之后 FOUC 应落到 auto/OS 分支,
@@ -164,14 +175,15 @@ export function applyPalette(
     setPalette(name);
   }
   const dark = isSystem
-    ? systemPrefersDark()
+    ? autoPrefersDark()
     : paletteIsDark(name, buildPaletteTypeMap(palettes));
+  const mode = isSystem ? "auto" : dark ? "dark" : "light";
   runWithTransition(() => {
     const doc = typeof document !== "undefined" ? document : null;
     if (!doc) return;
     doc.documentElement.classList.toggle("dark", dark);
-    // palette 锁同时决定明暗 → 同步 CSS 图标状态(sdk 与 vendored 三态共写)。
-    doc.documentElement.setAttribute("data-theme-mode", dark ? "dark" : "light");
+    // palette 锁同时决定明暗;system/default 落回 auto 模式(与 FOUC init 脚本一致)。
+    doc.documentElement.setAttribute("data-theme-mode", mode);
     doc.documentElement.dispatchEvent(
       new CustomEvent("darkmodechange", { detail: { dark } })
     );
@@ -233,10 +245,6 @@ export function buildThemeInitScript(
   var hasUserPal = pal && pal !== 'default' && pal !== SYSMODE;
   var name = hasUserPal ? pal : sitePal;
   var root = document.documentElement;
-  function isSystemDark() {
-    try { return typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches; }
-    catch (e) { return false; }
-  }
   function isNight() { var h = new Date().getHours(); return h > 18 || h < 8; }
   var mode;
   var dark;

@@ -233,4 +233,21 @@ test('softLineBreaks: completes trailing double spaces on Enter & multi-line pas
   const doc = ['```ts', 'const a = 1;', '```', 'prose'];
   assert.equal(isInsideCodeFenceFromDoc((i) => doc[i], doc.length, 1), true);
   assert.equal(isInsideCodeFenceFromDoc((i) => doc[i], doc.length, 3), false);
+
+  // CORN-17 #57: a shorter inner fence (~~~ inside ~~~~) must NOT close the outer fence
+  const nestedFence = '~~~~md\n~~~\ncode\nsecond\n~~~~';
+  assert.equal(completeSoftBreaks(nestedFence, true), nestedFence);
+  assert.equal(
+    applySoftBreaksToChange({
+      enabled: true,
+      origin: 'paste',
+      changeText: ['~~~~md', '~~~', 'code', 'second', '~~~~'],
+      linePrefix: '',
+    }),
+    null,
+  );
+  const nestedDoc = ['~~~~md', '~~~', 'code', 'second', '~~~~', 'prose'];
+  assert.equal(isInsideCodeFenceFromDoc((i) => nestedDoc[i], nestedDoc.length, 2), true);
+  assert.equal(isInsideCodeFenceFromDoc((i) => nestedDoc[i], nestedDoc.length, 3), true);
+  assert.equal(isInsideCodeFenceFromDoc((i) => nestedDoc[i], nestedDoc.length, 5), false);
 });

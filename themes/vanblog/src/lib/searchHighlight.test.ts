@@ -25,6 +25,19 @@ test('splitHighlightSegments: 正则特殊字符按字面量匹配、空查询�
   assert.deepEqual(splitHighlightSegments('', 'abc'), []);
 });
 
+test('splitHighlightSegments: CORN-17 #135 大小写扩长字符 (İ) 后的命中不发生索引错位', () => {
+  assert.deepEqual(splitHighlightSegments('İabc', 'a'), [
+    { text: 'İ', match: false },
+    { text: 'a', match: true },
+    { text: 'bc', match: false },
+  ]);
+  assert.deepEqual(splitHighlightSegments('İabc', 'ab'), [
+    { text: 'İ', match: false },
+    { text: 'ab', match: true },
+    { text: 'c', match: false },
+  ]);
+});
+
 test('shouldOpenSearchOnSlash: 仅在关闭态且焦点不在可编辑控件内响应裸 /', () => {
   assert.equal(isEditableTarget({ tagName: 'INPUT' }), true);
   assert.equal(isEditableTarget({ tagName: 'textarea' }), true);

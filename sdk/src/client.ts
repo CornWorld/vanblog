@@ -3,7 +3,7 @@ import { createVanblogServices } from "./services";
 import type { VanblogClient, VanblogServices } from "./services";
 
 export interface CreateClientOptions {
-  /** PocketBase server URL. Server-side: http://127.0.0.1:8090. Client-side: /api (same-origin proxy). */
+  /** PocketBase server URL. Server-side: http://127.0.0.1:8090. Client-side: / (same-origin; PB paths already start with /api/). */
   url?: string;
 }
 
@@ -83,6 +83,6 @@ export function getDefaultVanblogURL(): string {
     const env = (globalThis as any).process?.env;
     return env?.PB_URL || "http://127.0.0.1:8090";
   }
-  // Client-side: same-origin (Caddy proxies /api/* to pb)
-  return "/api";
+  // Client-side: same-origin root (PB SDK paths already include /api/*)
+  return "/";
 }

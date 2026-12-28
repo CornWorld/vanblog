@@ -254,6 +254,16 @@ describe('行拆分与取码', () => {
       ['1:a', '\n', '2:b'],
     );
   });
+
+  it('CORN-17 #129: 嵌套高亮节点结尾的换行不会被提前吞掉导致与后续兄弟节点并成一行', () => {
+    const src = [el('span', { class: 'tok' }, [text('a\n')]), text('b')];
+    const out = splitChildrenByLines(src);
+    assert.equal(out.length, 2);
+    assert.deepEqual(lines(src), [
+      '[{"type":"element","tagName":"span","properties":{"class":"tok"},"children":[{"type":"text","value":"a"}]}]',
+      '[{"type":"text","value":"b"}]',
+    ]);
+  });
 });
 
 describe('containers: 标题段落带类型类', () => {
