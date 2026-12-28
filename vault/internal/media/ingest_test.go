@@ -233,3 +233,78 @@ func TestIngestExternalImages_ConcurrentImageDeletionNotRestored(t *testing.T) {
 		t.Errorf("deleted image resurrected or edit overwritten: got %q", got)
 	}
 }
+
+func TestFindDuplicateByContent_DoesNotRegisterHooks(t *testing.T) {
+	tmpDir := t.TempDir()
+	app := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: tmpDir})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatalf("Bootstrap: %v", err)
+	}
+	if err := app.RunAppMigrations(); err != nil {
+		t.Fatalf("Migrations: %v", err)
+	}
+
+	before := app.OnServe().Length()
+	for i := 0; i < 5; i++ {
+		if _, err := FindDuplicateByContent(app, []byte("probe-bytes")); err != nil {
+			t.Fatalf("FindDuplicateByContent: %v", err)
+		}
+	}
+	if after := app.OnServe().Length(); after != before {
+		t.Fatalf("FindDuplicateByContent leaked hooks: OnServe length %d -> %d", before, after)
+	}
+}
+
+func TestIngestExternalImages_RejectsOversizedImage(t *testing.T) {
+	// Stream 25MiB + 1 byte without Content-Length; must be rejected instead of
+	// silently storing a truncated 25MiB payload.
+	const oversize = 25*1024*1024 + 1
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		chunk := make([]byte, 64*1024)
+		remaining := oversize
+		for remaining > 0 {
+			n := len(chunk)
+			if n > remaining {
+				n = remaining
+			}
+			if _, err := w.Write(chunk[:n]); err != nil {
+				return
+			}
+			remaining -= n
+		}
+	}))
+	defer ts.Close()
+
+	tmpDir := t.TempDir()
+	app := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: tmpDir})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatalf("Bootstrap: %v", err)
+	}
+	if err := app.RunAppMigrations(); err != nil {
+		t.Fatalf("Migrations: %v", err)
+	}
+	mgr := New(app)
+
+	postCol, _ := app.FindCollectionByNameOrId("posts")
+	post := core.NewRecord(postCol)
+	post.Set("title", "OversizedImg")
+	imgURL := ts.URL + "/huge.png"
+	post.Set("content", `<img src="`+imgURL+`">`)
+	post.Set("status", "published")
+	if err := app.Save(post); err != nil {
+		t.Fatalf("save post: %v", err)
+	}
+
+	ingested, failed, err := mgr.IngestExternalImages(post.Id)
+	if err != nil {
+		t.Fatalf("IngestExternalImages: %v", err)
+	}
+	if ingested != 0 || failed != 1 {
+		t.Fatalf("got ingested=%d failed=%d, want 0/1", ingested, failed)
+	}
+	reloaded, _ := app.FindRecordById("posts", post.Id)
+	if !strings.Contains(reloaded.GetString("content"), imgURL) {
+		t.Errorf("oversized external URL should remain untouched: %s", reloaded.GetString("content"))
+	}
+}

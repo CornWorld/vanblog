@@ -176,6 +176,7 @@ func loadBootstrapInputs(app core.App) (BuildOpts, []UserRule) {
 	}
 
 	opts.AllowedDomains = site.GetStringSlice("allowedDomains")
+	opts.RoutingAllowlist = site.GetStringSlice("routingAllowlist")
 	if site.GetString("commentsProvider") == "artalk" {
 		opts.ArtalkUpstream = os.Getenv("VANBLOG_ARTALK_UPSTREAM")
 		if opts.ArtalkUpstream == "" {

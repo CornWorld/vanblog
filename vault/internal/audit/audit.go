@@ -254,6 +254,38 @@ func OpsFailed(app core.App, action, target string, detail map[string]any) {
 	writeRow(app, "", action, target, detail, "", "", "failure")
 }
 
+// RecordDelete writes an audit row for custom Go delete endpoints that call
+// app.Delete directly (bypassing PB's OnRecordDeleteRequest hook). Action,
+// target, and detail format match the native CRUD audit hook.
+func RecordDelete(app core.App, e *core.RequestEvent, collection string, rec *core.Record) {
+	if skipCollections[collection] || rec == nil {
+		return
+	}
+	actor := ""
+	ip := ""
+	ua := ""
+	if e != nil {
+		if e.Auth != nil && e.Auth.Collection().Name == "users" {
+			actor = e.Auth.Id
+		}
+		if e.Request != nil {
+			ip = e.RealIP()
+			ua = userAgent(e)
+		}
+	}
+	action := collection + ".delete"
+	detail := map[string]any{"id": rec.Id, "collection": collection}
+	target := rec.Id
+	if spec, known := coreSpecs[collection]; known {
+		action = spec.prefix + ".delete"
+		detail = spec.detail(rec)
+		if l := spec.label(rec); l != "" {
+			target = rec.Id + ":" + l
+		}
+	}
+	writeRow(app, actor, action, target, detail, ip, ua, "success")
+}
+
 // write persists one audits row. Failures degrade to structured logs —
 // an audit failure must never surface as a 500 on a succeeded operation.
 func (m *Manager) write(actor, action, target string, detail any, ip, ua string) {

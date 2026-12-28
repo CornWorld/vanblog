@@ -11,6 +11,7 @@ import { upstreamDom } from './upstreamMarkdown';
 export interface HomeFeed {
   loadError: boolean;
   posts: PostExpand[];
+  totalItems: number;
   totalPages: number;
   /** 每篇文章的概览 HTML（与 posts 按下标对齐） */
   overviews: string[];
@@ -31,6 +32,7 @@ export async function loadHomeFeed(
     'home',
   );
   const posts = result?.items ?? [];
+  const totalItems = result?.totalItems ?? posts.length;
   const totalPages = result?.totalPages ?? 1;
 
   const keywords = Array.from(
@@ -65,5 +67,5 @@ export async function loadHomeFeed(
     encryptedHtml = enc.code;
   } catch { /* 渲染失败回落空串 */ }
 
-  return { loadError: !!error, posts, totalPages, overviews, encryptedHtml, keywords };
+  return { loadError: !!error, posts, totalItems, totalPages, overviews, encryptedHtml, keywords };
 }

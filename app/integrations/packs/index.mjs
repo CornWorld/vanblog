@@ -1,7 +1,29 @@
 import { cpSync, existsSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { discoverPacks, loadPackMetadata, mergeLocalPacks, resolvePublicPages } from './resolver.mjs';
+
+/**
+ * Resolve `relPath` strictly inside `root` across POSIX and Windows path
+ * separators, rejecting path traversal (`..`), sibling-prefix escapes, and
+ * absolute targets (CORN-17 #56).
+ */
+export function resolveSafePackStaticFile(root, relPath) {
+  const resolvedRoot = resolve(root);
+  const candidate = resolve(resolvedRoot, relPath);
+  const rel = relative(resolvedRoot, candidate);
+  if (
+    !rel ||
+    rel === '..' ||
+    rel.startsWith(`..${sep}`) ||
+    rel.startsWith('../') ||
+    rel.startsWith('..\\') ||
+    isAbsolute(rel)
+  ) {
+    return null;
+  }
+  return candidate;
+}
 
 const appDirectory = new URL('../../', import.meta.url);
 const repositoryDirectory = new URL('../../../', import.meta.url);
@@ -81,12 +103,18 @@ export default function packsIntegration(options = {}) {
         const frontendRootByPack = new Map(packs.map((pack) => [pack.name, join(pack.directory, 'frontend')]));
         server.middlewares.use((req, res, next) => {
           const url = (req.url || '').split('?')[0];
-          const match = /^\/pack-static\/([\w-]+)\/(.+)$/.exec(decodeURIComponent(url));
+          let decoded;
+          try {
+            decoded = decodeURIComponent(url);
+          } catch {
+            return next();
+          }
+          const match = /^\/pack-static\/([\w-]+)\/(.+)$/.exec(decoded);
           if (!match) return next();
           const root = frontendRootByPack.get(match[1]);
           if (!root) return next();
-          const file = join(root, match[2]);
-          if (!file.startsWith(root + '/') || !existsSync(file) || !statSync(file).isFile()) return next();
+          const file = resolveSafePackStaticFile(root, match[2]);
+          if (!file || !existsSync(file) || !statSync(file).isFile()) return next();
           res.setHeader('Content-Type', CONTENT_TYPES[file.split('.').pop()] || 'application/octet-stream');
           res.end(readFileSync(file));
         });

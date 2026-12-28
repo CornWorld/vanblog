@@ -37,6 +37,11 @@ type BuildOpts struct {
 	// gets a certificate. This matches vanblog's setup-window behavior.
 	AllowedDomains []string `json:"-"`
 
+	// RoutingAllowlist is the operator-configured SSRF host allowlist
+	// (site.routingAllowlist) passed to TranslateAll so custom proxy targets
+	// that pass preflight validation also pass full config assembly.
+	RoutingAllowlist []string `json:"-"`
+
 	// HTTPOnly, when true, produces a TLS-less config: a single server
 	// listening on :80 hosts the same route table (system API → cache →
 	// user rules → Astro fallback) and there is no apps.tls subtree, no
@@ -391,7 +396,7 @@ func BuildFullConfig(opts BuildOpts, userRules []UserRule) (caddyadmin.Config, e
 //  3. translated user rules (site.routing)
 //  4. Astro fallback (terminal, catches everything else)
 func buildFullRouteTable(opts BuildOpts, userRules []UserRule) ([]caddyadmin.Route, error) {
-	rules, err := TranslateAll(userRules, nil)
+	rules, err := TranslateAll(userRules, opts.RoutingAllowlist)
 	if err != nil {
 		return nil, err
 	}

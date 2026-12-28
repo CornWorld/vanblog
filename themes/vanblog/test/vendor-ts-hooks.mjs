@@ -13,10 +13,12 @@ registerHooks({
   resolve(specifier, context, nextResolve) {
     const fromTs = context.parentURL ? /\.(ts|tsx)$/.test(context.parentURL) : false;
     if (fromTs && RELATIVE_BARE.test(specifier) && !HAS_EXT.test(specifier)) {
-      try {
-        return nextResolve(`${specifier}.ts`, context);
-      } catch {
-        // 没有 .ts 就按原样交给下一个解析器(可能真是目录或 .js)。
+      for (const candidate of [`${specifier}.ts`, `${specifier}/index.ts`]) {
+        try {
+          return nextResolve(candidate, context);
+        } catch {
+          // 没有匹配就试下一个候选或交给默认解析器。
+        }
       }
     }
     return nextResolve(specifier, context);

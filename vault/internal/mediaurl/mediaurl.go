@@ -43,7 +43,7 @@ func ExtractAPIFilePaths(content string) []string {
 		end := idx
 		for end < len(content) {
 			c := content[end]
-			if c == '"' || c == '\'' || c == ' ' || c == '>' || c == ')' {
+			if c == '"' || c == '\'' || c == ' ' || c == '>' || c == ')' || c == '?' || c == '#' {
 				break
 			}
 			end++

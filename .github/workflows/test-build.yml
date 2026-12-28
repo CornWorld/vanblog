@@ -49,12 +49,12 @@ jobs:
       - name: Generate core schema artifact
         run: pnpm build:models
 
-      - name: go test ./...
+      - name: go test -race ./...
         working-directory: vault
         env:
           GOPROXY: direct
           GONOSUMDB: "*"
-        run: go test ./...
+        run: go test -race ./...
 
   # ── JS behavior tests: node:test suites (pure resolver, hermetic
   #     lifecycle, real-build cache e2e). Previously only runnable by hand ──
@@ -73,6 +73,12 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: SDK model schemas (types + Zod fixtures)
+        run: pnpm test:models:types && pnpm test:models:fixtures
+
+      - name: Admin inline-script guard
+        run: node scripts/check/inline-script-guard.mjs
 
       - name: Packs resolver (pure functions, fixture FS)
         run: pnpm --filter vanblog-app test:packs
@@ -102,8 +108,8 @@ jobs:
       - name: Cache e2e (builds base theme, real HTTP on :4399)
         run: pnpm --filter vanblog-app test:e2e:cache
 
-      - name: ESLint (app, sdk, themes, docs-site)
-        run: npx eslint app/src sdk/src themes/base/src themes/vanblog/src docs/.site/rehype-md-links.mjs docs/.site/src/content.config.ts
+      - name: ESLint (app, sdk, themes, docs-site, checks)
+        run: npx eslint app/src sdk/src themes/base/src themes/vanblog/src docs/.site/rehype-md-links.mjs docs/.site/src/content.config.ts scripts/check/inline-script-guard.mjs
 
       - name: Astro check (app + both themes)
         run: pnpm -r check
@@ -150,12 +156,10 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          # 显式使用 ${{ github.sha }}，与下游 e2e/browser/e2e-artalk 拉取标签完全对齐
-          # (PR 事件下 github.sha 为合并提交 SHA)；*-edge 标签仅在 push main-go 时更新，
-          # 避免 PR 或 feature 分支 workflow_dispatch 覆盖 GHCR 的 edge 镜像。
+          # 仅推送不可变 SHA 标签，供下游 e2e/browser/e2e-artalk 验证；
+          # *-edge 标签由 promote-edge 在全部测试与 e2e 通过后再晋升（CORN-17 #104）。
           tags: |
             type=raw,value=${{ matrix.target }}-${{ github.sha }}
-            type=raw,value=${{ matrix.target }}-edge,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/main-go' }}
 
       - name: Build & push
         uses: docker/build-push-action@v7
@@ -354,3 +358,31 @@ jobs:
           version: v2.16.0
           working-directory: vault
           args: ./...
+
+  # ── Promote *-edge tags only after every test, lint, docs, e2e and browser gate passes ──
+  promote-edge:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main-go'
+    needs: [test, js, docs, lint, docker, e2e, browser, e2e-artalk]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Promote verified SHA images to *-edge
+        run: |
+          IMAGE_LOWER="${IMAGE_NAME,,}"
+          for target in prod dev prod-artalk; do
+            docker buildx imagetools create \
+              -t "${REGISTRY}/${IMAGE_LOWER}:${target}-edge" \
+              "${REGISTRY}/${IMAGE_LOWER}:${target}-${GITHUB_SHA}"
+          done

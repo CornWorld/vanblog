@@ -33,7 +33,7 @@ title: FAQ
 
 ### 备份会不会影响在线
 
-- `vanblog.sh backup` 会短暂停服（down → tar → up）。要不停服备份需自己 `docker cp` 或卷快照。
+- `vanblog.sh backup` 会短暂停服（down → tar → up），保证冷备一致性。要不停服备份请走后台「备份管理」（PocketBase 在线备份 API，支持定时与保留裁剪），不要直接对写入中的 SQLite 执行 `docker cp`。见 [备份·升级·回滚](guide/backup-upgrade.md)。
 
 ## 数据
 

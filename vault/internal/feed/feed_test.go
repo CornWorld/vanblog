@@ -419,3 +419,56 @@ func TestFeedTimestampsFollowUpdated(t *testing.T) {
 		}
 	}
 }
+
+// TestFeedsNormalizeBarePathnameAndSitemapPropagatesError guards CORN-17 #33 & #34.
+func TestFeedsNormalizeBarePathnameAndSitemapPropagatesError(t *testing.T) {
+	app := setupApp(t)
+	siteRec, err := app.FindFirstRecordByFilter("site", "")
+	if err != nil {
+		t.Fatalf("site: %v", err)
+	}
+	siteRec.Set("baseUrl", "https://blog.example")
+	if err := app.Save(siteRec); err != nil {
+		t.Fatalf("save site: %v", err)
+	}
+
+	col, _ := app.FindCollectionByNameOrId("posts")
+	p := core.NewRecord(col)
+	p.Set("title", "BareSlug")
+	p.Set("content", "hello")
+	p.Set("status", "published")
+	p.Set("pathname", "dated-post") // bare slug without leading slash
+	if err := app.Save(p); err != nil {
+		t.Fatalf("save post: %v", err)
+	}
+
+	wantURL := "https://blog.example/dated-post"
+	badURL := "https://blog.exampledated-post"
+
+	for name, gen := range map[string]func() ([]byte, error){
+		"rss":     func() ([]byte, error) { return GenerateRSS(app, 10) },
+		"atom":    func() ([]byte, error) { return GenerateAtom(app, 10) },
+		"sitemap": func() ([]byte, error) { return GenerateSitemap(app) },
+	} {
+		body, err := gen()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		s := string(body)
+		if strings.Contains(s, badURL) {
+			t.Errorf("%s corrupted host with bare pathname: %s", name, s)
+		}
+		if !strings.Contains(s, wantURL) {
+			t.Errorf("%s missing normalized URL %q: %s", name, wantURL, s)
+		}
+	}
+
+	// #34: Clearing posts.ListRule makes FindPublicPosts fail; GenerateSitemap must propagate error.
+	col.ListRule = nil
+	if err := app.Save(col); err != nil {
+		t.Fatalf("clear listRule: %v", err)
+	}
+	if _, err := GenerateSitemap(app); err == nil {
+		t.Fatal("GenerateSitemap swallowed FindPublicPosts error instead of returning it")
+	}
+}

@@ -205,6 +205,12 @@ func TestBuildFullConfig(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(themes, "base", "dist", "client"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(themes, "base", "dist", "server"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(themes, "base", "dist", "server", "entry.mjs"), []byte("export default {};"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	userRules := []UserRule{{
 		ID:   "test-proxy",
@@ -216,6 +222,20 @@ func TestBuildFullConfig(t *testing.T) {
 	cfg, err := BuildFullConfig(BuildOpts{Email: "x@y.z", AdminDistDir: admin, ThemesDir: themes}, userRules)
 	if err != nil {
 		t.Fatalf("BuildFullConfig: %v", err)
+	}
+
+	// CORN-17 #36: custom allowlisted domain must succeed through BuildFullConfig (both HTTPS & HTTPOnly).
+	allowlistedRule := []UserRule{{
+		ID:   "ext-proxy",
+		Type: "proxy",
+		From: "/docs-proxy/*",
+		To:   "https://example.com",
+	}}
+	if _, err := BuildFullConfig(BuildOpts{RoutingAllowlist: []string{"example.com"}}, allowlistedRule); err != nil {
+		t.Fatalf("BuildFullConfig(HTTPS) rejected allowlisted domain: %v", err)
+	}
+	if _, err := BuildFullConfig(BuildOpts{HTTPOnly: true, RoutingAllowlist: []string{"example.com"}}, allowlistedRule); err != nil {
+		t.Fatalf("BuildFullConfig(HTTPOnly) rejected allowlisted domain: %v", err)
 	}
 
 	srvHTTPS := cfg.Apps.HTTP.Servers["srv_https"].Routes
@@ -647,6 +667,12 @@ func TestBuildFullConfig_RouteIDsGloballyUnique(t *testing.T) {
 	}
 	themes := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(themes, "base", "dist", "client"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(themes, "base", "dist", "server"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(themes, "base", "dist", "server", "entry.mjs"), []byte("export default {};"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	rules := []UserRule{{ID: "test-proxy", Type: "proxy", From: "/my/*", To: "http://127.0.0.1:3000"}}

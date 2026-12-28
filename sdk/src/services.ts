@@ -77,7 +77,9 @@ export interface VanblogServices {
     status(): Promise<TLSStatus>;
   };
   migrate: {
-    import(data: unknown): Promise<MigrationResult>;
+    import(
+      data: Blob | ArrayBuffer | ArrayBufferView
+    ): Promise<MigrationResult>;
   };
   posts: {
     listPublished(
@@ -336,11 +338,27 @@ export function createVanblogServices(pb: PocketBase): VanblogServices {
         }) as Promise<TLSStatus>,
     },
     migrate: {
-      import: (data: unknown) =>
-        pb.send("/api/vanblog/migrate/import", {
+      import: async (data: Blob | ArrayBuffer | ArrayBufferView) => {
+        const headers: Record<string, string> = {
+          "Content-Type": "application/zip",
+        };
+        if (pb.authStore?.token) {
+          headers.Authorization = pb.authStore.token;
+        }
+        const res = await fetch(pb.buildURL("/api/vanblog/migrate/import"), {
           method: "POST",
-          body: data,
-        }) as Promise<MigrationResult>,
+          headers,
+          body: data as BodyInit,
+        });
+        const payload = await res.json().catch(() => null);
+        if (!res.ok) {
+          throw new Error(
+            (payload as { message?: string } | null)?.message ||
+              `/api/vanblog/migrate/import returned ${res.status}`
+          );
+        }
+        return payload as MigrationResult;
+      },
     },
     posts: {
       listPublished: (page, perPage, opts) => {

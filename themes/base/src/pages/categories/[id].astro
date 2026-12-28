@@ -11,7 +11,7 @@ try {
 } catch {
   return Astro.redirect('/404');
 }
-const result = await pb.vanblog.posts.listPublished(1, 100, { category: cat.name, sort: '-created' }).catch(() => null);
+const result = await pb.vanblog.posts.listPublished(1, 100, { category: cat.id, sort: '-created' }).catch(() => null);
 const posts = result?.items ?? [];
 ---
 <BaseLayout title={cat.name} path={`/categories/${id}`}>

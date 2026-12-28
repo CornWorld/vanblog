@@ -4,12 +4,14 @@ on:
   push:
     paths:
       - 'AGENTS.md'
+      - 'docker/agent-AGENTS.md'
       - 'docs/**'
       - 'scripts/check/lint-agents.sh'
       - '.github/workflows/lint-agents.yml'
   pull_request:
     paths:
       - 'AGENTS.md'
+      - 'docker/agent-AGENTS.md'
       - 'docs/**'
       - 'scripts/check/lint-agents.sh'
 

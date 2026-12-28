@@ -154,10 +154,15 @@ func (m *Manager) downloadAndStore(
 		return "", fmt.Errorf("download returned status %d", resp.StatusCode)
 	}
 
-	// Read up to 25MB to prevent abuse
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 25*1024*1024))
+	// Read up to 25MiB + 1 byte so oversized images fail loudly instead of
+	// silently storing truncated bytes and replacing the external URL.
+	const maxIngestBytes = 25 * 1024 * 1024
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxIngestBytes+1))
 	if err != nil {
 		return "", fmt.Errorf("read body: %w", err)
+	}
+	if len(body) > maxIngestBytes {
+		return "", fmt.Errorf("image exceeds maximum size of %d bytes", maxIngestBytes)
 	}
 
 	// Determine filename from URL path

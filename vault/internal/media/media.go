@@ -158,19 +158,11 @@ func (m *Manager) reapplyS3Backend() {
 // FindDuplicateByContent returns an existing media record whose stored bytes
 // hash identically to data, or nil if none. Migration/ingest callers use it to
 // reuse already-stored media instead of creating records the dedup hook would
-// immediately delete.
+// immediately delete. Stateless: does NOT call New(app) or register any hooks.
 func FindDuplicateByContent(app core.App, data []byte) (*core.Record, error) {
-	return New(app).CheckDuplicate(data)
-}
+	sign := ComputeSign(data)
 
-// CheckDuplicate looks up an existing media record by content-hash sign.
-// Returns the existing record if found, nil otherwise.
-//
-// This replaces the original static.provider.ts getOneBySign() behavior.
-func (m *Manager) CheckDuplicate(fileContent []byte) (*core.Record, error) {
-	sign := ComputeSign(fileContent)
-
-	record, err := m.app.FindFirstRecordByFilter(
+	record, err := app.FindFirstRecordByFilter(
 		"media",
 		"sign={:sign}",
 		map[string]any{"sign": sign},
@@ -183,6 +175,14 @@ func (m *Manager) CheckDuplicate(fileContent []byte) (*core.Record, error) {
 		return nil, fmt.Errorf("media: query failed: %w", err)
 	}
 	return record, nil
+}
+
+// CheckDuplicate looks up an existing media record by content-hash sign.
+// Returns the existing record if found, nil otherwise.
+//
+// This replaces the original static.provider.ts getOneBySign() behavior.
+func (m *Manager) CheckDuplicate(fileContent []byte) (*core.Record, error) {
+	return FindDuplicateByContent(m.app, fileContent)
 }
 
 // ComputeSign returns the SHA-256 hash hex string of the given content.

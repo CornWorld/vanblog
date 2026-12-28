@@ -4,7 +4,7 @@
 
 ## 快速开始（本地开发）
 
-推荐使用 dev 容器（含全部工具链 + 内置 agent），一条命令构建并启动：
+推荐使用 dev 容器（含 Node/pnpm 主题与 Pack 开发工具链 + 内置 agent；改 Go 后端见下方本地开发），一条命令构建并启动：
 
 ```bash
 ./scripts/dev/dev-up.sh   # 自己构建 dev 镜像；会清掉旧的 dev 容器和数据卷；宿主端口默认 8080
@@ -13,11 +13,11 @@
 也可以本地直接开发（`pnpm` + `go`）：
 
 ```bash
-pnpm install
-pnpm --filter vanblog-app build  # admin SSR app
-cd vault && go test ./...        # 后端测试
+pnpm install                       # 自动配置 core.hooksPath=.githooks
+pnpm --filter vanblog-app build    # admin SSR app
+cd vault && go test -race ./...    # 后端测试（含 race 检测）
 cd vault && go build -o bin/vanblog .   # pb 二进制
-cd themes/<name> && pnpm dev     # 主题 HMR
+cd themes/<name> && pnpm dev       # 主题 HMR
 ```
 
 > 详细环境见 `AGENTS.md`。
@@ -44,9 +44,9 @@ test(migration): 补导入回环测试
 - 动手写文档前读 [docs/quality/doc-standard.md](docs/quality/doc-standard.md)。
 - 文档变更后跑：`node scripts/check/doc-dup-check.mjs`，要求 **S0 冲突 = 0**。
 
-## 禁区（不要改）
+## 改动边界与高风险契约
 
-路径清单和原因以 `AGENTS.md`「禁区（不要改）」为准，这里不重复抄一份。
+不可变边界、高风险区必跑门禁与「失败态测试底线」以 `AGENTS.md`「改动边界与高风险契约」为准，这里不重复抄一份。
 
 ## 主题 / Pack 开发
 

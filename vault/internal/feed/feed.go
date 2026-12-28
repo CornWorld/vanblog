@@ -7,7 +7,7 @@
 package feed
 
 import (
-	"cmp"
+	"strings"
 
 	"github.com/cornworld/vanblog/internal/article"
 	"github.com/cornworld/vanblog/internal/rss"
@@ -30,23 +30,23 @@ func GenerateRSS(app core.App, limit int) ([]byte, error) {
 
 	items := make([]rss.FeedItem, len(posts))
 	for i, p := range posts {
-		path := cmp.Or(p.GetString("pathname"), "/posts/"+p.Id)
+		link := postURL(info.BaseURL, p)
 		// Feed 时间语义(对齐上游 rss.provider.ts 的 updatedAt || createdAt):
 		// 条目时间暴露文章 updated,缺省(零值)由 rss 层回退 created;PubDate 始终携带 created。
 		items[i] = rss.FeedItem{
 			Title:       p.GetString("title"),
-			Link:        info.BaseURL + path,
+			Link:        link,
 			Description: excerpt(p.GetString("content")),
 			PubDate:     p.GetDateTime("created").Time(),
 			Updated:     p.GetDateTime("updated").Time(),
-			GUID:        info.BaseURL + path,
+			GUID:        link,
 			Author:      info.Author,
 		}
 	}
 
 	return rss.GenerateRSS(rss.Feed{
 		Title:       info.SiteName,
-		Link:        info.BaseURL,
+		Link:        strings.TrimRight(info.BaseURL, "/"),
 		Description: info.Description,
 		Items:       items,
 	})
@@ -66,22 +66,22 @@ func GenerateAtom(app core.App, limit int) ([]byte, error) {
 
 	items := make([]rss.FeedItem, len(posts))
 	for i, p := range posts {
-		path := cmp.Or(p.GetString("pathname"), "/posts/"+p.Id)
+		link := postURL(info.BaseURL, p)
 		// 同 GenerateRSS:条目时间暴露文章 updated,零值回退 created。
 		items[i] = rss.FeedItem{
 			Title:       p.GetString("title"),
-			Link:        info.BaseURL + path,
+			Link:        link,
 			Description: excerpt(p.GetString("content")),
 			PubDate:     p.GetDateTime("created").Time(),
 			Updated:     p.GetDateTime("updated").Time(),
-			GUID:        info.BaseURL + path,
+			GUID:        link,
 			Author:      info.Author,
 		}
 	}
 
 	return rss.GenerateAtom(rss.Feed{
 		Title:       info.SiteName,
-		Link:        info.BaseURL,
+		Link:        strings.TrimRight(info.BaseURL, "/"),
 		Description: info.Description,
 		Items:       items,
 	})
@@ -92,19 +92,21 @@ func GenerateSitemap(app core.App) ([]byte, error) {
 	info, err := site.GetInfo(app)
 	baseURL := ""
 	if err == nil {
-		baseURL = info.BaseURL
+		baseURL = strings.TrimRight(info.BaseURL, "/")
 	}
 
-	posts, _ := article.FindPublicPosts(app, "", "", 0, 0, nil)
+	posts, err := article.FindPublicPosts(app, "", "", 0, 0, nil)
+	if err != nil {
+		return nil, err
+	}
 
 	urls := make([]sitemap.URL, 0, len(posts)+1)
 	if baseURL != "" {
 		urls = append(urls, sitemap.URL{Loc: baseURL + "/", ChangeFreq: "daily", Priority: 1.0})
 	}
 	for _, p := range posts {
-		path := cmp.Or(p.GetString("pathname"), "/posts/"+p.Id)
 		urls = append(urls, sitemap.URL{
-			Loc:        baseURL + path,
+			Loc:        postURL(baseURL, p),
 			LastMod:    p.GetDateTime("updated").Time(),
 			ChangeFreq: "weekly",
 			Priority:   0.8,

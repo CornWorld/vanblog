@@ -193,8 +193,10 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
   tagsLoadFailed,
   catsLoadFailed,
 }).replace(/<\//g, '<\\/')} />
-<script is:inline>
+<script>
   (() => {
+    const editorDataEl = document.getElementById('editor-data');
+    if (!editorDataEl?.textContent) return;
     const {
       postId: initialPostId,
       authorId,
@@ -204,21 +206,22 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
       currentCatId: initialCatId = '',
       tagsLoadFailed: initialTagsLoadFailed = false,
       catsLoadFailed: initialCatsLoadFailed = false,
-    } = JSON.parse(document.getElementById('editor-data').textContent);
+    } = JSON.parse(editorDataEl.textContent);
 
+    const win = self as any;
     const isNewPost = !initialPostId;
-    let postId = initialPostId;
+    let postId: string | null = initialPostId;
     let dirty = false;
     let editVersion = 0;
     let tagsUnloaded = !!initialTagsLoadFailed;
     let catsUnloaded = !!initialCatsLoadFailed;
 
-    const $ = (id) => document.getElementById(id);
+    const $ = (id: string): any => document.getElementById(id);
 
     // ── 保存状态指示 ──
     function setSaved() {
       const t = new Date();
-      const pad = (n) => String(n).padStart(2, '0');
+      const pad = (n: number) => String(n).padStart(2, '0');
       $('save-state').textContent = `已保存 ${pad(t.getHours())}:${pad(t.getMinutes())}:${pad(t.getSeconds())}`;
       $('save-state').style.color = 'var(--text-muted)';
     }
@@ -236,9 +239,9 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
     }
 
     // ── 本地草稿防丢 ──
-    const draftKey = (targetId = postId) => `vanblog:edit-draft:${targetId || 'new'}`;
-    let draftTimer = null;
-    function writeDraftNow(targetId = postId) {
+    const draftKey = (targetId: string | null = postId) => `vanblog:edit-draft:${targetId || 'new'}`;
+    let draftTimer: ReturnType<typeof setTimeout> | null = null;
+    function writeDraftNow(targetId: string | null = postId) {
       try {
         localStorage.setItem(draftKey(targetId), JSON.stringify({
           title: $('f-title').value,
@@ -255,7 +258,7 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
         writeDraftNow();
       }, 1500);
     }
-    function clearDraft(targetId = postId) {
+    function clearDraft(targetId: string | null = postId) {
       if (draftTimer) { clearTimeout(draftTimer); draftTimer = null; }
       try { localStorage.removeItem(draftKey(targetId)); } catch { /* ignore */ }
     }
@@ -263,14 +266,14 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
     // 启动时检测本地草稿（异常隔离：草稿解析出错不得中断保存与离开提醒绑定）
     (function checkDraft() {
       try {
-        let draft = null;
-        try { draft = JSON.parse(localStorage.getItem(draftKey())); } catch { /* ignore */ }
+        let draft: any = null;
+        try { draft = JSON.parse(localStorage.getItem(draftKey()) || 'null'); } catch { /* ignore */ }
         if (!draft || typeof draft.content !== 'string') return;
         const differs = isNewPost ? draft.content.trim() !== '' : draft.content !== serverContent;
         if (!differs) return;
         $('draft-banner').classList.remove('hidden');
         const d = new Date(draft.savedAt);
-        const pad = (n) => String(n).padStart(2, '0');
+        const pad = (n: number) => String(n).padStart(2, '0');
         $('draft-time').textContent = Number.isNaN(d.getTime())
           ? '--:--'
           : `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -298,21 +301,20 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
         '<input class="meta-k w-44 px-1.5 py-0.5" placeholder="key（如 cover）" />' +
         '<input class="meta-v flex-1 px-1.5 py-0.5" placeholder="value" />' +
         '<button type="button" class="meta-del btn btn-sm">删除</button>';
-      row.querySelector('.meta-k').value = key;
-      row.querySelector('.meta-v').value = value;
-      row.querySelector('.meta-del').addEventListener('click', () => row.remove());
+      (row.querySelector('.meta-k') as HTMLInputElement).value = key;
+      (row.querySelector('.meta-v') as HTMLInputElement).value = value;
+      row.querySelector('.meta-del')?.addEventListener('click', () => row.remove());
       metaRows.appendChild(row);
     }
     for (const [k, v] of Object.entries(postMeta || {})) addMetaRow(k, String(v ?? ''));
     $('meta-add').addEventListener('click', () => addMetaRow());
-    function collectMeta() {
-      const out = {};
+    function collectMeta(): Record<string, unknown> {
+      const out: Record<string, unknown> = {};
       for (const row of metaRows.children) {
-        const k = row.querySelector('.meta-k').value.trim();
+        const k = (row.querySelector('.meta-k') as HTMLInputElement).value.trim();
         if (!k) continue;
-        let v = row.querySelector('.meta-v').value;
-        if (v === 'true') v = true;
-        else if (v === 'false') v = false;
+        const raw = (row.querySelector('.meta-v') as HTMLInputElement).value;
+        const v: unknown = raw === 'true' ? true : raw === 'false' ? false : raw;
         out[k] = v;
       }
       return out;
@@ -320,7 +322,7 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
 
     // ── 标签 Chip ──
     const tagChips = $('tag-chips');
-    function addTagChip(id, name, pressed = true) {
+    function addTagChip(id: string, name: string, pressed = true) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'btn btn-sm';
@@ -333,36 +335,36 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
       });
       tagChips.appendChild(b);
     }
-    tagChips.addEventListener('click', (e) => {
-      const b = e.target.closest('button[data-id]');
+    tagChips.addEventListener('click', (e: any) => {
+      const b = e.target?.closest?.('button[data-id]');
       if (!b) return;
       b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
       markDirty();
     });
     $('new-tag-btn').addEventListener('click', async () => {
       const name = $('new-tag-name').value.trim();
-      if (!name) return self.vanblogUI?.toast('标签名不能为空', 'error');
-      const pb = self.vanblog?.pb;
-      if (!pb) return self.vanblogUI?.toast('未登录', 'error');
+      if (!name) return win.vanblogUI?.toast('标签名不能为空', 'error');
+      const pb = win.vanblog?.pb;
+      if (!pb) return win.vanblogUI?.toast('未登录', 'error');
       try {
         const rec = await pb.collection('tags').create({ name });
         addTagChip(rec.id, name, true);
         $('new-tag-name').value = '';
-        self.vanblogUI?.toast('标签已创建', 'success');
+        win.vanblogUI?.toast('标签已创建', 'success');
         markDirty();
-      } catch (e) { self.vanblogUI?.toast('创建标签失败: ' + e.message, 'error'); }
+      } catch (e: any) { win.vanblogUI?.toast('创建标签失败: ' + e.message, 'error'); }
     });
 
     // ── 新建分类 ──
     $('new-cat-btn').addEventListener('click', async () => {
-      const name = await self.vanblogUI?.promptDialog({
+      const name = await win.vanblogUI?.promptDialog({
         title: '新建分类',
         label: '分类名称',
-        validate: (v) => (v && v.trim() ? null : '分类名不能为空'),
+        validate: (v: string) => (v && v.trim() ? null : '分类名不能为空'),
       });
       if (!name) return;
-      const pb = self.vanblog?.pb;
-      if (!pb) return self.vanblogUI?.toast('未登录', 'error');
+      const pb = win.vanblog?.pb;
+      if (!pb) return win.vanblogUI?.toast('未登录', 'error');
       try {
         const rec = await pb.collection('categories').create({ name: name.trim() });
         const opt = document.createElement('option');
@@ -370,13 +372,13 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
         opt.textContent = rec.name;
         opt.selected = true;
         $('f-category').appendChild(opt);
-        self.vanblogUI?.toast('分类已创建', 'success');
+        win.vanblogUI?.toast('分类已创建', 'success');
         markDirty();
-      } catch (e) { self.vanblogUI?.toast('创建分类失败: ' + e.message, 'error'); }
+      } catch (e: any) { win.vanblogUI?.toast('创建分类失败: ' + e.message, 'error'); }
     });
 
     // ── 封面 ──
-    function setCover(url) {
+    function setCover(url: string) {
       $('f-cover').value = url;
       const img = $('cover-preview');
       if (url) { img.src = url; img.classList.remove('hidden'); }
@@ -388,8 +390,8 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
     $('cover-file').addEventListener('change', async () => {
       const file = $('cover-file').files[0];
       if (!file) return;
-      const pb = self.vanblog?.pb;
-      if (!pb) return self.vanblogUI?.toast('未登录', 'error');
+      const pb = win.vanblog?.pb;
+      if (!pb) return win.vanblogUI?.toast('未登录', 'error');
       try {
         const fd = new FormData();
         fd.append('file', file);
@@ -397,16 +399,16 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
         fd.append('storageType', 'local');
         const rec = await pb.collection('media').create(fd);
         setCover(`/api/files/media/${rec.id}/${rec.file}`);
-        self.vanblogUI?.toast('封面上传成功', 'success');
-      } catch (e) { self.vanblogUI?.toast('封面上传失败: ' + e.message, 'error'); }
+        win.vanblogUI?.toast('封面上传成功', 'success');
+      } catch (e: any) { win.vanblogUI?.toast('封面上传失败: ' + e.message, 'error'); }
       $('cover-file').value = '';
     });
 
     // ── 媒体库选择器（动态 <dialog>）──
     const mediaDialog = $('media-dialog');
     $('cover-pick-btn').addEventListener('click', async () => {
-      const pb = self.vanblog?.pb;
-      if (!pb) return self.vanblogUI?.toast('未登录', 'error');
+      const pb = win.vanblog?.pb;
+      if (!pb) return win.vanblogUI?.toast('未登录', 'error');
       mediaDialog.showModal();
       const grid = $('media-grid');
       grid.innerHTML = '<span class="text-sm text-[var(--text-muted)]">加载中…</span>';
@@ -427,9 +429,9 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
           grid.appendChild(img);
         }
         if (!list.items.length) grid.innerHTML = '<span class="text-sm text-[var(--text-muted)]">媒体库为空</span>';
-      } catch (e) {
+      } catch (e: any) {
         grid.innerHTML = '';
-        self.vanblogUI?.toast('加载媒体库失败: ' + e.message, 'error');
+        win.vanblogUI?.toast('加载媒体库失败: ' + e.message, 'error');
         mediaDialog.close();
       }
     });
@@ -437,8 +439,8 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
 
     // ── 重试加载失败的分类 / 标签 ──
     $('retry-cats-btn')?.addEventListener('click', async () => {
-      const pb = self.vanblog?.pb;
-      if (!pb) return self.vanblogUI?.toast('未登录', 'error');
+      const pb = win.vanblog?.pb;
+      if (!pb) return win.vanblogUI?.toast('未登录', 'error');
       try {
         const list = await pb.collection('categories').getFullList({ sort: 'name' });
         const sel = $('f-category');
@@ -455,12 +457,12 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
         $('new-cat-btn').disabled = false;
         $('retry-cats-btn').classList.add('hidden');
         $('cats-load-error')?.classList.add('hidden');
-        self.vanblogUI?.toast('分类已重新加载', 'success');
-      } catch (e) { self.vanblogUI?.toast('加载分类失败: ' + e.message, 'error'); }
+        win.vanblogUI?.toast('分类已重新加载', 'success');
+      } catch (e: any) { win.vanblogUI?.toast('加载分类失败: ' + e.message, 'error'); }
     });
     $('retry-tags-btn')?.addEventListener('click', async () => {
-      const pb = self.vanblog?.pb;
-      if (!pb) return self.vanblogUI?.toast('未登录', 'error');
+      const pb = win.vanblog?.pb;
+      if (!pb) return win.vanblogUI?.toast('未登录', 'error');
       try {
         const list = await pb.collection('tags').getFullList({ sort: 'name' });
         const selected = new Set(Array.isArray(initialTagIds) ? initialTagIds : []);
@@ -479,18 +481,18 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
         $('new-tag-btn').disabled = false;
         $('retry-tags-btn').classList.add('hidden');
         $('tags-load-error')?.classList.add('hidden');
-        self.vanblogUI?.toast('标签已重新加载', 'success');
-      } catch (e) { self.vanblogUI?.toast('加载标签失败: ' + e.message, 'error'); }
+        win.vanblogUI?.toast('标签已重新加载', 'success');
+      } catch (e: any) { win.vanblogUI?.toast('加载标签失败: ' + e.message, 'error'); }
     });
 
     // ── 保存 ──
-    const save = async (publish) => {
-      const pb = self.vanblog?.pb;
-      if (!pb) return self.vanblogUI?.toast('未登录', 'error');
+    const save = async (publish: boolean) => {
+      const pb = win.vanblog?.pb;
+      if (!pb) return win.vanblogUI?.toast('未登录', 'error');
 
       const title = $('f-title').value.trim();
       if (!title) {
-        self.vanblogUI?.toast('标题不能为空', 'error');
+        win.vanblogUI?.toast('标题不能为空', 'error');
         $('f-title').focus();
         return;
       }
@@ -505,7 +507,7 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
       if (cover) meta.cover = cover;
       else delete meta.cover;
 
-      const data = {
+      const data: Record<string, unknown> = {
         title,
         pathname: $('f-path').value.trim(),
         content: $('post-content').value,
@@ -522,11 +524,11 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
         data.category = $('f-category').value || null;
       }
       if (!tagsUnloaded) {
-        data.tags = Array.from(tagChips.querySelectorAll('button[aria-pressed="true"]')).map(b => b.dataset.id);
+        data.tags = Array.from(tagChips.querySelectorAll('button[aria-pressed="true"]')).map((b: any) => b.dataset.id);
       }
 
       try {
-        let savedRecord;
+        let savedRecord: any;
         if (postId) {
           savedRecord = await pb.collection('posts').update(postId, data);
         } else {
@@ -556,33 +558,33 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
           setDirtyState();
           writeDraftNow();
         }
-        self.vanblogUI?.toast(publish ? '已发布' : '已保存', 'success');
-      } catch (e) {
-        self.vanblogUI?.toast('保存失败: ' + e.message, 'error');
+        win.vanblogUI?.toast(publish ? '已发布' : '已保存', 'success');
+      } catch (e: any) {
+        win.vanblogUI?.toast('保存失败: ' + e.message, 'error');
       }
     };
 
-    $('btn-save').addEventListener('click', () => save(false));
-    $('btn-publish').addEventListener('click', () => save(true));
+    $('btn-save').addEventListener('click', () => { void save(false); });
+    $('btn-publish').addEventListener('click', () => { void save(true); });
 
     // ── 脏跟踪 ──
-    document.addEventListener('input', (e) => {
-      if (e.target.closest('form')) return;
-      if (e.target.matches('input, select, textarea')) markDirty();
+    document.addEventListener('input', (e: any) => {
+      if (e.target?.closest?.('form')) return;
+      if (e.target?.matches?.('input, select, textarea')) markDirty();
     });
-    document.addEventListener('change', (e) => {
-      if (e.target.matches('input, select, textarea')) markDirty();
+    document.addEventListener('change', (e: any) => {
+      if (e.target?.matches?.('input, select, textarea')) markDirty();
     });
     document.addEventListener('vanblog:editor-change', markDirty);
-    window.addEventListener('beforeunload', (e) => {
+    window.addEventListener('beforeunload', (e: BeforeUnloadEvent) => {
       if (!dirty) return;
       e.preventDefault();
       e.returnValue = '';
     });
-    document.addEventListener('keydown', (e) => {
+    document.addEventListener('keydown', (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 's') {
         e.preventDefault();
-        save(false);
+        void save(false);
       }
     });
   })();

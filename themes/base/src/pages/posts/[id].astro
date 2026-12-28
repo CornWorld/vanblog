@@ -29,7 +29,8 @@ if (!post) {
 } else if (post.private || post.hasPassword || post.password) {
   Astro.cache.set(false);
 }
-if (post) {
+const isLocked = Boolean(post && post.hasPassword && !isAuthenticated(pb) && !post.content);
+if (post && !isLocked) {
   try {
     const { code } = await renderMarkdown(post.content || '');
     html = code;
@@ -45,7 +46,13 @@ if (post) {
     <article>
       <h1>{post.title}</h1>
       <p><small>{post.created}</small></p>
-      {html ? <div set:html={html} /> : <p>无内容。</p>}
+      {isLocked ? (
+        <p>该文章已加密，请登录后查看或切换支持密码解锁的主题。</p>
+      ) : html ? (
+        <div set:html={html} />
+      ) : (
+        <p>无内容。</p>
+      )}
     </article>
   )}
 </BaseLayout>

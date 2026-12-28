@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/pocketbase/pocketbase/core"
@@ -22,7 +23,10 @@ import (
 // the pack CLI enforces (vault/internal/packcli/theme.go). ResolveDir validates
 // names against it before probing the filesystem, so a name containing path
 // separators or ".." segments can never escape the themes roots.
-var themeNamePattern = regexp.MustCompile(`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`)
+var (
+	themeNamePattern = regexp.MustCompile(`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`)
+	themeSettingsMu  sync.Mutex
+)
 
 // New registers theme enumeration route and site theme-switch hooks on PB.
 func New(app core.App) {
@@ -199,26 +203,38 @@ func handleSaveThemeSettings(e *core.RequestEvent) error {
 	if err != nil {
 		return e.BadRequestError(err.Error(), "")
 	}
-	stored, err := storedSettingsValues(e.App, name)
-	if err != nil {
-		return e.Error(http.StatusInternalServerError, err.Error(), "")
-	}
-	merged := MergeSettings(schema, stored, validated)
 
-	col, err := e.App.FindCachedCollectionByNameOrId("theme_settings")
-	if err != nil {
-		return e.Error(http.StatusInternalServerError, err.Error(), "")
-	}
-	// The theme name is regex-validated ([a-z][a-z0-9-]*) so it cannot
-	// break out of the quoted filter literal.
-	row, err := e.App.FindFirstRecordByFilter("theme_settings", "theme='"+name+"'")
-	if err != nil {
-		row = core.NewRecord(col)
-		row.Set("theme", name)
-	}
-	row.Set("values", merged)
-	if err := e.App.Save(row); err != nil {
-		return e.Error(http.StatusInternalServerError, err.Error(), "")
+	// Serialize read-merge-write inside a single transaction so concurrent
+	// partial updates to different keys never clobber each other.
+	themeSettingsMu.Lock()
+	var merged map[string]any
+	txErr := e.App.RunInTransaction(func(txApp core.App) error {
+		stored, err := storedSettingsValues(txApp, name)
+		if err != nil {
+			return err
+		}
+		merged = MergeSettings(schema, stored, validated)
+
+		col, err := txApp.FindCachedCollectionByNameOrId("theme_settings")
+		if err != nil {
+			return err
+		}
+		// The theme name is regex-validated ([a-z][a-z0-9-]*) so it cannot
+		// break out of the quoted filter literal.
+		row, err := txApp.FindFirstRecordByFilter("theme_settings", "theme='"+name+"'")
+		if err != nil {
+			if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			row = core.NewRecord(col)
+			row.Set("theme", name)
+		}
+		row.Set("values", merged)
+		return txApp.Save(row)
+	})
+	themeSettingsMu.Unlock()
+	if txErr != nil {
+		return e.Error(http.StatusInternalServerError, txErr.Error(), "")
 	}
 
 	time.AfterFunc(12*time.Second, func() {

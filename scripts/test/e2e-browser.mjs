@@ -65,11 +65,15 @@ const ctx = await browser.newContext({
 // CDN 抖动不再污染断言;装饰性组件缺席不影响行为检查。
 await ctx.route(/jsdelivr\.net|unpkg\.com|cdn\./, (r) => r.abort());
 const page = await ctx.newPage();
-const pageErrors = [];
+const pageErrors = []; // { path: string, msg: string }
+// 已登记缺陷 H1（锁定页 React 水合竞态），由 H1 诊断位持续观测，待修复后移除豁免
+const KNOWN_H1_HYDRATION_RE = /React error #41[89]|#423/;
 const pageerrorFilter = (e) => {
   const s = String(e?.stack ?? e);
   if (s.includes('live2d')) return null; // 已知第三方噪音,见文件头豁免
-  pageErrors.push(s.split('\n')[0].slice(0, 120));
+  let path = '';
+  try { path = new URL(page.url()).pathname; } catch { path = page.url(); }
+  pageErrors.push({ path, msg: s.split('\n')[0].slice(0, 120) });
 };
 page.on('pageerror', (e) => pageerrorFilter(e));
 page.on('console', (m) => {
@@ -140,7 +144,7 @@ const light = await sampledStyles();
 {
   const p2 = await ctx.newPage();
   const hyd = [];
-  p2.on('pageerror', (e) => { if (/React error #41[89]|#423/.test(String(e))) hyd.push(String(e).slice(0, 60)); });
+  p2.on('pageerror', (e) => { if (KNOWN_H1_HYDRATION_RE.test(String(e))) hyd.push(String(e).slice(0, 60)); });
   await p2.goto(`${BASE}/post/e2e-locked`, { waitUntil: 'domcontentloaded', timeout: 20000 });
   await p2.waitForTimeout(3000);
   await p2.close();
@@ -274,8 +278,8 @@ async function clickabilitySweep(path, label) {
     }
     // 锁定页的水合竞态(React #418/#423,见 H1 诊断位)由滚动触发水合本身
     // 产生,非点击引入——从点击异常中排除;该缺陷已单列登记。
-    const fresh = pageErrors.slice(e0).filter((x) => !/React error #41[89]|#423/.test(x));
-    if (fresh.length > 0) throw new Error(`点击引发页面错误: ${fresh[0].slice(0, 100)}`);
+    const fresh = pageErrors.slice(e0).filter((x) => !KNOWN_H1_HYDRATION_RE.test(x.msg));
+    if (fresh.length > 0) throw new Error(`点击引发页面错误(${fresh[0].path}): ${fresh[0].msg.slice(0, 100)}`);
     console.log(`    · ${label}: ${items.length} 个可见元素全过,${items.filter((x) => x.tag !== 'a').length} 个按钮点击无页面错误`);
   });
 
@@ -483,6 +487,66 @@ await assert('ED3 CodeMirror 输入同步 #post-content', async () => {
     () => document.querySelector('#post-content')?.value.includes('E2E-EDITOR-BINDING-MARKER'),
     { timeout: 5000 },
   );
+});
+await assert('ED4 /admin/edit/new 保存草稿并更新 URL（验证打包 <script> 端到端有效）', async () => {
+  await page.fill('#f-title', 'E2E-BROWSER-SAVE-MARKER');
+  await page.fill('#f-path', '/e2e-browser-save');
+  await page.click('#btn-save');
+  await page.waitForURL(/\/admin\/edit\/(?!new\b)[^/?#]+/, { timeout: 10000 });
+  await page.waitForFunction(
+    () => (document.getElementById('save-state')?.textContent || '').includes('已保存'),
+    { timeout: 5000 },
+  );
+  // 清理本条浏览器创建的测试文章（pathname=/e2e-browser-save 也受收尾 journey 兜底清理）
+  const createdId = new URL(page.url()).pathname.split('/').pop();
+  if (createdId && createdId !== 'new') {
+    await page.evaluate(async (id) => {
+      await self.vanblog?.pb?.collection('posts').delete(id);
+    }, createdId).catch(() => {});
+  }
+});
+await assert('ED5 /admin/site 站点设置与自定义代码预加载就绪', async () => {
+  await gotoClean('/admin/site');
+  await page.waitForSelector('#site-form', { timeout: 10000 });
+  // 自定义代码 404 空态下预加载完成后按钮解锁（CORN-17 #08）
+  await page.waitForFunction(
+    () => {
+      const btn = document.getElementById('custom-code-save');
+      return !!btn && !btn.disabled;
+    },
+    { timeout: 10000 },
+  );
+});
+
+// ── 全局兜底：整个浏览器旅程期间不允许出现未豁免的页面异常 ──
+await assert('ED6 后台登录/编辑器/站点设置全程零页面异常（仅排除 /admin/site 预览 iframe 首页的已登记 H1）', async () => {
+  const adminErrors = pageErrors.filter((x) => {
+    const isAdminRoute = x.path === '/login' || x.path === '/admin' || x.path.startsWith('/admin/');
+    if (!isAdminRoute) return false;
+    // /admin/site 内嵌 <iframe id="site-preview-frame" src="/"> 加载前台首页，
+    // 其 React island 可能触发已登记的 H1 水合竞态；后台自身无 React，其他任何异常零豁免。
+    if (x.path === '/admin/site' && KNOWN_H1_HYDRATION_RE.test(x.msg)) return false;
+    return true;
+  });
+  if (adminErrors.length > 0) {
+    for (const e of [...new Set(adminErrors.map((x) => `[${x.path}] ${x.msg}`))]) {
+      console.log(`    · admin pageError: ${e}`);
+    }
+    throw new Error(`后台流程发现 ${adminErrors.length} 条页面异常: [${adminErrors[0].path}] ${adminErrors[0].msg}`);
+  }
+});
+await assert('G1 全程零未豁免页面异常 (除已登记 H1 外 pageErrors === 0)', async () => {
+  const h1Count = pageErrors.filter((x) => KNOWN_H1_HYDRATION_RE.test(x.msg)).length;
+  const unexpected = pageErrors.filter((x) => !KNOWN_H1_HYDRATION_RE.test(x.msg));
+  if (h1Count > 0) {
+    console.log(`    · G1 跳过已登记 H1 水合竞态 ${h1Count} 条（待 H1 修复后收紧）`);
+  }
+  if (unexpected.length > 0) {
+    for (const e of [...new Set(unexpected.map((x) => `[${x.path}] ${x.msg}`))]) {
+      console.log(`    · unexpected pageError: ${e}`);
+    }
+    throw new Error(`发现 ${unexpected.length} 条未豁免页面异常: [${unexpected[0].path}] ${unexpected[0].msg}`);
+  }
 });
 
 await browser.close();

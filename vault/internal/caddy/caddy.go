@@ -168,12 +168,21 @@ func (s *Service) runSyncRequest(req syncRequest) (res replaceResult) {
 }
 
 // submit sends a request to the worker and waits for the result. Used by
-// HTTP handlers; they're synchronous from the user's perspective (the UI
-// wants to know "did it work?" not "we queued it").
+// HTTP handlers and startup sync; selects on s.done so a late caller never
+// blocks forever after Close().
 func (s *Service) submit(req syncRequest) replaceResult {
 	req.replyChan = make(chan replaceResult, 1)
-	s.syncCh <- req
-	return <-req.replyChan
+	select {
+	case <-s.done:
+		return replaceResult{Error: "caddy sync service closed"}
+	case s.syncCh <- req:
+	}
+	select {
+	case <-s.done:
+		return replaceResult{Error: "caddy sync service closed"}
+	case res := <-req.replyChan:
+		return res
+	}
 }
 
 // resyncFromDB pushes the current site.routing to Caddy. Used by the
@@ -186,15 +195,18 @@ func (s *Service) resyncFromDB() replaceResult {
 	return replaceResult{OK: true, Applied: true}
 }
 
-// pushConfigToAdminAPI is the startup wiring: read site.routing from DB,
-// translate to Caddy JSON, validate, then load atomically via admin API.
-// Retries with exponential backoff to tolerate brief Caddy restarts.
-//
-// Failure does NOT crash pb — the bootstrap maintenance config stays active
-// and the management port (:8080) remains reachable so operators can recover.
-// The last error is persisted to site.caddyLastError for the admin UI.
+// pushConfigToAdminAPI is the startup wiring: serialize through the actor
+// worker so startup retries can never race with or overwrite a newer routing
+// config saved via admin PUT /api/vanblog/routing/rules.
 func (s *Service) pushConfigToAdminAPI() error {
-	return BootstrapSyncFromDB(s.app, s.caddyAdminURL)
+	if s.done == nil {
+		return BootstrapSyncFromDB(s.app, s.caddyAdminURL)
+	}
+	res := s.submit(syncRequest{resync: true})
+	if res.Error != "" {
+		return fmt.Errorf("%s", res.Error)
+	}
+	return nil
 }
 
 // handleAskEndpoint answers Caddy's on-demand TLS question: "may I issue

@@ -53,11 +53,23 @@ let unlockedMarkdown = '';
 // 已签发的 HMAC 解锁 cookie 任一通过;都不满足 → 渲染 UnLockCard。
 // 登录用户(作者/admin)读到的行未遮蔽,直接渲染。
 let locked = false;
+let loadErrorStatus = 0;
+
+function pbErrorStatus(err: unknown): number {
+  const s = (err as { status?: unknown } | null)?.status;
+  return typeof s === 'number' ? s : 0;
+}
+
 try {
   let raw: Post | null = null;
   try {
     raw = await pb.collection('posts').getOne<Post>(id);
-  } catch {
+  } catch (getOneErr) {
+    const st = pbErrorStatus(getOneErr);
+    if (st !== 404 && st !== 403 && st !== 400) {
+      // PB 不可达 (status 0) 或 5xx：不降级为 404，交由外层返回 503。
+      throw getOneErr;
+    }
     // id 未命中 → 按 permalink(pathname)直接渲染,对齐原版
     // getArticleByIdOrPathname 双解析语义(URL 保持 slug 形态,无重定向)。
     // pathname 存储混用 "/slug"/"slug",双形态匹配
@@ -88,7 +100,7 @@ try {
         const reqPath = new URL(Astro.request.url).pathname;
         const mount = reqPath.match(/^\/themes\/[^/]+/);
         const basePath = mount ? mount[0] : '';
-        const r = await fetch(`${pb.baseURL}/api/vanblog/posts/${raw.id}/unlock`, {
+        const r = await fetch(`${pb.baseURL}/api/vanblog/posts/${encodeURIComponent(raw.id || id)}/unlock`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -101,8 +113,14 @@ try {
           unlockedMarkdown = j.content || '';
           const content = normalizeMathDelimiters(unlockedMarkdown);
           html = (await renderMarkdown(content)).code;
-        } else {
+        } else if (r.status === 401 || r.status === 429) {
           locked = true;
+        } else if (r.status === 404) {
+          data = null;
+          Astro.response.status = 404;
+        } else {
+          loadErrorStatus = r.status >= 500 ? r.status : 503;
+          Astro.response.status = loadErrorStatus;
         }
       }
     } else {
@@ -111,20 +129,22 @@ try {
       html = (await renderMarkdown(content)).code;
     }
   }
-} catch {
-  // 双解析(getOne → pathname)都未命中,或命中但被 ViewRule 拦截。
-  // 一律渲染 404 页(匿名/登录同语义):对匿名访客,「不存在」与「无权限」
-  // 在 PB 规则下不可区分(列表规则只放行 published),错误弹 /admin/ 会把
-  // 读者甩到管理登录页(2026-10-05 线上实测,死链/手误 slug 全中招);
-  // 404 文案已覆盖「被删除/未发布/无权限」三种可能,作者自行走 nav 的
-  // 管理入口即可。
+} catch (err) {
   // Astro 7 memoryProvider 仅跳过 body===null 的 error reroute,带 HTML 正文的
-  // 404 会入 LRU 缓存(可被随机 URL 刷爆缓存、阻塞管理员预览私密/草稿文、并把
-  // PB 瞬断放大为 5 分钟 404),此处必须显式禁缓存。
+  // 错误页会入 LRU 缓存,此处必须显式禁缓存。
   Astro.cache.set(false);
-  Astro.response.status = 404;
+  const st = pbErrorStatus(err);
+  if (st === 404 || st === 403 || st === 400) {
+    // 双解析(getOne → pathname)都未命中,或命中但被 ViewRule 拦截 → 404。
+    Astro.response.status = 404;
+  } else {
+    // CORN-17 #61: PB 不可达 / 5xx / renderMarkdown 异常绝不伪装成 404。
+    console.error('[post] load/render failed:', err);
+    loadErrorStatus = st >= 500 ? st : data ? 500 : 503;
+    Astro.response.status = loadErrorStatus;
+  }
 }
-if (!data) {
+if (!data || loadErrorStatus > 0) {
   Astro.cache.set(false);
 }
 // DOM 对齐层:按上游 bytemd 插件形态重排代码块/标题。
@@ -240,8 +260,10 @@ if (data?.id && !locked && showRelatedPosts && (data.category || (data.tags && d
 }
 ---
 
-<BaseLayout title={data?.title || '文章不存在'} post={data && safeHtml !== null ? data : undefined} path={`/post/${id}`} sideBar={hasToc} keywords={data && safeHtml !== null ? [data.title, categoryName, ...Object.values(tagMap)].filter(Boolean).join(',') : undefined}>
-  {data && (safeHtml !== null || locked) ? (
+<BaseLayout title={data?.title || (loadErrorStatus ? '文章加载失败' : '文章不存在')} post={data && safeHtml !== null ? data : undefined} path={`/post/${id}`} sideBar={hasToc} keywords={data && safeHtml !== null ? [data.title, categoryName, ...Object.values(tagMap)].filter(Boolean).join(',') : undefined}>
+  {loadErrorStatus > 0 ? (
+    <ErrorNotice code={String(loadErrorStatus)} title="文章加载失败" message="服务暂时不可用，请稍后刷新重试。" />
+  ) : data && (safeHtml !== null || locked) ? (
     <Fragment>
       {showReadingProgress && <ReadingProgress />}
       {/* 卡片本体 = UPSTREAM PostCard(index/title/bottom + AlertCard/TocMobile/
@@ -253,6 +275,7 @@ if (data?.id && !locked && showRelatedPosts && (data.category || (data.tags && d
         client:load
         showEditButton={isAuthenticated(pb) && site?.displayOptions?.showEditButton !== false}
         showExpirationReminder={site?.displayOptions?.showExpirationReminder !== false}
+        hideCopyRight={lp.showCopyRight === 'false'}
         copyrightAggreement={lp.copyrightAggreement}
         openArticleLinksInNewWindow={site?.displayOptions?.openArticleLinksInNewWindow === true}
         customCopyRight={data.copyright || null}
@@ -303,7 +326,7 @@ if (data?.id && !locked && showRelatedPosts && (data.category || (data.tags && d
   )}
 </BaseLayout>
 
-<script is:inline define:vars={{ postId: data?.id || '', path: `/post/${id}`, shouldCount: Boolean(data && safeHtml !== null) }}>
+<script is:inline define:vars={{ postId: data?.id || '', path: `/post/${id}`, shouldCount: Boolean(!loadErrorStatus && data && safeHtml !== null) }}>
   // 文章浏览计数：平台 Go 层 /api/vanblog/visits/record（原子 viewCount+1）。
   // 仅当文章真正渲染（非 404/未解锁）或完成原位解锁时触发，并尊重 noViewer 开关。
   if (postId) {

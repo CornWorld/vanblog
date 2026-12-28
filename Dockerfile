@@ -197,8 +197,9 @@ COPY hooks/ /build/hooks/
 COPY docker/bootstrap.json /etc/caddy/bootstrap.json
 COPY docker/bootstrap-http-only.json /etc/caddy/bootstrap-http-only.json
 
-# Copy entrypoint (+ the bundled-Artalk sidecar script both entrypoints source)
+# Copy entrypoint (+ shared helpers and bundled-Artalk sidecar script both entrypoints source)
 COPY docker/entrypoint.prod.sh /entrypoint.sh
+COPY docker/entrypoint.common.sh /usr/local/lib/vanblog/entrypoint.common.sh
 COPY docker/artalk-sidecar.sh /usr/local/lib/vanblog/artalk-sidecar.sh
 RUN chmod +x /entrypoint.sh
 
@@ -279,7 +280,7 @@ COPY models.config.mjs /workspace/models.config.mjs
 # Agents read these instead of relying on pre-baked Skills, so knowledge never
 # drifts from the code. See AGENTS.md for the contract.
 COPY docs/ /workspace/docs/
-COPY AGENTS.md /workspace/AGENTS.md
+COPY docker/agent-AGENTS.md /workspace/AGENTS.md
 # Pi agent project config: skill package + model settings + init scripts.
 # Model is a placeholder — init-pi-config.mjs resolves a live Zen free model
 # at container startup (run from entrypoint.dev.sh).
@@ -314,7 +315,7 @@ COPY themes/ /workspace/themes/
 COPY scripts/ /workspace/scripts/
 COPY models.config.mjs /workspace/models.config.mjs
 COPY docs/ /workspace/docs/
-COPY AGENTS.md /workspace/AGENTS.md
+COPY docker/agent-AGENTS.md /workspace/AGENTS.md
 COPY .pi/ /workspace/.pi/
 COPY .agents/ /workspace/.agents/
 COPY docker/entrypoint.dev.sh /entrypoint.sh
