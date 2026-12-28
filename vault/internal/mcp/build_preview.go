@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/pocketbase/pocketbase/core"
@@ -60,26 +62,61 @@ func truncateOutput(raw []byte) (string, bool) {
 	return string(raw[:maxOutputBytes]), true
 }
 
+// limitedBuffer caps captured build output in memory while still draining all
+// bytes from stdout/stderr so child processes never stall on a full pipe.
+// Storing max+1 bytes lets truncateOutput detect truncation without retaining
+// megabytes of build logs in RAM.
+type limitedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+	max int
+}
+
+func newLimitedBuffer(max int) *limitedBuffer {
+	return &limitedBuffer{max: max}
+}
+
+func (l *limitedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	rem := l.max - l.buf.Len()
+	if rem > 0 {
+		if len(p) > rem {
+			l.buf.Write(p[:rem])
+		} else {
+			l.buf.Write(p)
+		}
+	}
+	return len(p), nil
+}
+
+func (l *limitedBuffer) Bytes() []byte {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make([]byte, l.buf.Len())
+	copy(out, l.buf.Bytes())
+	return out
+}
+
 func defaultRunThemeBuild(ctx context.Context, themeDir string, check bool) ([]byte, error) {
-	run := func(args ...string) ([]byte, error) {
+	buf := newLimitedBuffer(maxOutputBytes + 1)
+	run := func(args ...string) error {
 		//nolint:gosec // fixed binary "pnpm" and static subcommands ("check"/"build"); themeDir is validated under themes/<name>
 		cmd := exec.CommandContext(ctx, "pnpm", args...)
 		cmd.Dir = themeDir
 		cmd.Env = append(os.Environ(), "ASTRO_TELEMETRY_DISABLED=1")
-		return cmd.CombinedOutput()
+		cmd.Stdout = buf
+		cmd.Stderr = buf
+		return cmd.Run()
 	}
 
-	var combined []byte
 	if check {
-		out, err := run("check")
-		combined = append(combined, out...)
-		if err != nil {
-			return combined, err
+		if err := run("check"); err != nil {
+			return buf.Bytes(), err
 		}
 	}
-	out, err := run("build")
-	combined = append(combined, out...)
-	return combined, err
+	err := run("build")
+	return buf.Bytes(), err
 }
 
 // normalizePreviewPath validates and normalizes a relative site path for

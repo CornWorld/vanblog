@@ -173,18 +173,24 @@ func TestAggregateDaily(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Aggregate
+	// Aggregate (twice to confirm idempotency and zero double-counting — CORN-17 #123)
 	if err := mgr.AggregateDaily(""); err != nil {
-		t.Fatalf("AggregateDaily: %v", err)
+		t.Fatalf("AggregateDaily (1st): %v", err)
+	}
+	if err := mgr.AggregateDaily(""); err != nil {
+		t.Fatalf("AggregateDaily (2nd): %v", err)
 	}
 
-	// Check summary
+	// Check summary: must sum per-path rows only, never double-count the path="" aggregate row.
 	views, uniques, err := mgr.GetDailySummary("")
 	if err != nil {
 		t.Fatalf("GetDailySummary: %v", err)
 	}
-	if views < 3 {
-		t.Errorf("daily views = %d, want >= 3", views)
+	if views != 3 {
+		t.Errorf("daily views = %d, want exactly 3", views)
+	}
+	if uniques != 2 {
+		t.Errorf("daily uniques = %d, want exactly 2", uniques)
 	}
 	t.Logf("daily summary: views=%d, uniques=%d", views, uniques)
 }

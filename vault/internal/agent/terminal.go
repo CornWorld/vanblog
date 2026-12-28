@@ -84,11 +84,25 @@ func (m *Manager) handleTerminal(e *core.RequestEvent) error {
 		_ = writeTermError(conn, "start engine "+cfg.Bin+": "+err.Error())
 		return nil
 	}
-	defer func() {
+	bridgePTYSession(conn, ptmx, cmd)
+	return nil
+}
+
+// bridgePTYSession pumps bytes bidirectionally between a WebSocket connection
+// and a PTY-attached subprocess. Whichever side exits first tears down both
+// sides so neither goroutine can block on an idle read, and the subprocess is
+// always killed and reaped with cmd.Wait() before returning.
+func bridgePTYSession(conn *websocket.Conn, ptmx *os.File, cmd *exec.Cmd) {
+	shutdown := sync.OnceFunc(func() {
+		_ = conn.Close()
 		_ = ptmx.Close()
 		if cmd.Process != nil {
 			_ = cmd.Process.Kill()
 		}
+	})
+	defer func() {
+		shutdown()
+		_ = cmd.Wait()
 	}()
 
 	// PTY → client pump.
@@ -96,6 +110,7 @@ func (m *Manager) handleTerminal(e *core.RequestEvent) error {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		defer shutdown()
 		buf := make([]byte, 32*1024)
 		for {
 			n, err := ptmx.Read(buf)
@@ -122,7 +137,9 @@ func (m *Manager) handleTerminal(e *core.RequestEvent) error {
 		switch msgType {
 		case websocket.BinaryMessage:
 			if _, err := ptmx.Write(data); err != nil {
-				_ = conn.Close()
+				shutdown()
+				<-done
+				return
 			}
 		case websocket.TextMessage:
 			var r resizeMsg
@@ -131,8 +148,10 @@ func (m *Manager) handleTerminal(e *core.RequestEvent) error {
 			}
 		}
 	}
+	// Tear down PTY & process before waiting on the reader goroutine so an idle
+	// PTY unblocks immediately instead of deadlocking on <-done.
+	shutdown()
 	<-done
-	return nil
 }
 
 func writeTermError(conn *websocket.Conn, message string) error {

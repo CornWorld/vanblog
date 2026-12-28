@@ -234,3 +234,73 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
 	return f(r)
 }
+
+// TestLimitedBufferBoundsBuildMemory guards CORN-17 #114: excess build output
+// must be discarded online so memory never grows past maxOutputBytes+1 while
+// truncateOutput still flags truncated=true.
+func TestLimitedBufferBoundsBuildMemory(t *testing.T) {
+	buf := newLimitedBuffer(maxOutputBytes + 1)
+	chunk := make([]byte, 32*1024)
+	for i := range chunk {
+		chunk[i] = 'x'
+	}
+	for range 20 { // 640 KiB total
+		n, err := buf.Write(chunk)
+		if err != nil || n != len(chunk) {
+			t.Fatalf("Write = (%d, %v), want (%d, nil)", n, err, len(chunk))
+		}
+	}
+	raw := buf.Bytes()
+	if len(raw) != maxOutputBytes+1 {
+		t.Fatalf("buffered len = %d, want %d", len(raw), maxOutputBytes+1)
+	}
+	out, truncated := truncateOutput(raw)
+	if !truncated || len(out) != maxOutputBytes {
+		t.Fatalf("truncateOutput = (len=%d, truncated=%v), want (%d, true)", len(out), truncated, maxOutputBytes)
+	}
+}
+
+// TestAtomicWriteFilePreservesOnFailure guards CORN-17 #115: atomicWriteFile
+// updates cleanly on success, preserves file mode, and leaves existing content
+// intact when atomic replacement fails (e.g. target is a directory).
+func TestAtomicWriteFilePreservesOnFailure(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "theme.css")
+	if err := os.WriteFile(target, []byte("original"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := atomicWriteFile(target, []byte("updated"), 0o600); err != nil {
+		t.Fatalf("atomicWriteFile update: %v", err)
+	}
+	got, err := os.ReadFile(target)
+	if err != nil || string(got) != "updated" {
+		t.Fatalf("content = %q err=%v, want \"updated\"", got, err)
+	}
+	fi, err := os.Stat(target)
+	if err != nil || fi.Mode().Perm() != 0o640 {
+		t.Fatalf("mode = %o err=%v, want 0640", fi.Mode().Perm(), err)
+	}
+
+	// Failure path: renaming a temp file over a non-empty directory must fail
+	// and clean up its temp file without touching the directory contents.
+	dirTarget := filepath.Join(dir, "as-dir")
+	if err := os.MkdirAll(dirTarget, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(dirTarget, "keep.txt")
+	if err := os.WriteFile(marker, []byte("intact"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := atomicWriteFile(dirTarget, []byte("boom"), 0o600); err == nil {
+		t.Fatal("expected atomicWriteFile over directory to fail")
+	}
+	if m, err := os.ReadFile(marker); err != nil || string(m) != "intact" {
+		t.Fatalf("marker after failed write = %q err=%v, want intact", m, err)
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".vanblog-mcp-") {
+			t.Fatalf("leftover temp file %q after failed atomicWriteFile", e.Name())
+		}
+	}
+}

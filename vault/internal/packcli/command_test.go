@@ -111,6 +111,33 @@ func TestBuildNoSchemaIsNoop(t *testing.T) {
 	}
 }
 
+// TestBuildArgValidationAndFrontendNote guards CORN-17 #107 & #39: missing or
+// extra args must return a CLI error instead of panicking on args[0], and a
+// pack containing frontend source must print a clear image-rebuild note.
+func TestBuildArgValidationAndFrontendNote(t *testing.T) {
+	for _, badArgs := range [][]string{{"build"}, {"build", "a", "b"}} {
+		var out bytes.Buffer
+		if err := Execute(badArgs, &out, &out); err == nil {
+			t.Fatalf("Execute(%v) succeeded, want arg count error", badArgs)
+		}
+	}
+
+	directory := writeTestPack(t, "fe-pack", "1.0.0")
+	if err := os.MkdirAll(filepath.Join(directory, "pages"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, "pages", "index.astro"), []byte("<div/>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := Execute([]string{"build", directory}, &out, &out); err != nil {
+		t.Fatalf("Execute build frontend pack: %v", err)
+	}
+	if !strings.Contains(out.String(), "frontend source") {
+		t.Fatalf("expected frontend rebuild note, got: %q", out.String())
+	}
+}
+
 func TestBuildSchemaProducesLoadableArtifact(t *testing.T) {
 	directory := writeTestPack(t, "schema-pack", "1.0.0")
 	schema := "export const models = { custom: { safeParse: function () { return { success: true }; } } };\n"

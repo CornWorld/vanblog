@@ -533,11 +533,23 @@ func ValidateSchema(prog *goja.Program, schemaName string, payload any) ([]strin
 	}
 
 	resultObj := result.ToObject(vm)
-	if resultObj.Get("success").ToBoolean() {
+	successVal := resultObj.Get("success")
+	if successVal == nil || goja.IsUndefined(successVal) || goja.IsNull(successVal) {
+		return nil, fmt.Errorf("validation: safeParse for %q returned non-boolean success", schemaName)
+	}
+	successBool, ok := successVal.Export().(bool)
+	if !ok {
+		return nil, fmt.Errorf("validation: safeParse for %q returned non-boolean success", schemaName)
+	}
+	if successBool {
 		return nil, nil
 	}
 
-	return formatIssuesList(vm, resultObj.Get("error")), nil
+	issues := formatIssuesList(vm, resultObj.Get("error"))
+	if len(issues) == 0 {
+		return nil, fmt.Errorf("validation: schema %q failed without issue details", schemaName)
+	}
+	return issues, nil
 }
 
 // CoreProgram returns the compiled core models.js program, or nil if

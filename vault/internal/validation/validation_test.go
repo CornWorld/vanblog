@@ -435,3 +435,30 @@ func TestRealCoreSchemaBareMediaCreatePasses(t *testing.T) {
 		t.Fatalf("bare media create should pass the real zod bridge, got: %v", err)
 	}
 }
+
+// TestValidateSchemaRejectsMalformedFailure guards CORN-17 #106: safeParse
+// returning {success:false} without error.issues (or non-boolean success) must
+// never be treated as valid (nil, nil).
+func TestValidateSchemaRejectsMalformedFailure(t *testing.T) {
+	prog, err := goja.Compile("test-models.js", `
+		var exports = {};
+		exports.models = {
+			emptyErr: { safeParse: function() { return { success: false, error: {} }; } },
+			badSuccess: { safeParse: function() { return { success: "yes" }; } },
+			ok: { safeParse: function() { return { success: true }; } },
+		};
+	`, false)
+	if err != nil {
+		t.Fatalf("compile: %v", err)
+	}
+
+	if issues, err := ValidateSchema(prog, "emptyErr", map[string]any{}); err == nil && len(issues) == 0 {
+		t.Fatal("expected error or non-empty issues for {success:false, error:{}}, got valid (nil, nil)")
+	}
+	if issues, err := ValidateSchema(prog, "badSuccess", map[string]any{}); err == nil && len(issues) == 0 {
+		t.Fatal("expected error for non-boolean success, got valid (nil, nil)")
+	}
+	if issues, err := ValidateSchema(prog, "ok", map[string]any{}); err != nil || len(issues) != 0 {
+		t.Fatalf("valid schema returned issues=%v err=%v", issues, err)
+	}
+}

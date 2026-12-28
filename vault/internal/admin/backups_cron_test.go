@@ -161,6 +161,18 @@ func TestDailyBackupBadConfigSkipsPrune(t *testing.T) {
 	if got := countBackups(t, app); got != before+1 {
 		t.Fatalf("backups after bad-config run = %d, want %d (create only, prune skipped)", got, before+1)
 	}
+
+	// CORN-17 #112: a non-numeric backupKeep (e.g. string "30") must also fail
+	// closed and skip pruning instead of falling back to defaultBackupKeep (7).
+	siteRec.Set("displayOptions", `{"backupKeep":"30"}`)
+	if err := app.SaveNoValidate(siteRec); err != nil {
+		t.Fatalf("site save string backupKeep: %v", err)
+	}
+	before = countBackups(t, app)
+	m.runDailyBackup()
+	if got := countBackups(t, app); got != before+1 {
+		t.Fatalf("backups after wrong-type backupKeep = %d, want %d (create only, prune skipped)", got, before+1)
+	}
 }
 
 // flakyBackupsApp 只让 NewBackupsFilesystem 失败。pb 的 CreateBackup 在

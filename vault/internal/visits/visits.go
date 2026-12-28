@@ -191,7 +191,8 @@ func (m *Manager) IncrementPostView(postID string) {
 	}
 }
 
-// GetDailySummary returns aggregated stats for a specific date.
+// GetDailySummary returns aggregated stats for a specific date from per-path
+// rows only (excluding the path="" aggregate row written by AggregateDaily).
 func (m *Manager) GetDailySummary(date string) (views int, uniques int, err error) {
 	if date == "" {
 		date = time.Now().Format("2006-01-02")
@@ -199,7 +200,7 @@ func (m *Manager) GetDailySummary(date string) (views int, uniques int, err erro
 
 	records, err := m.app.FindRecordsByFilter(
 		"visits",
-		"date={:date}",
+		"date={:date} && path != ''",
 		"", 0, 0,
 		dbx.Params{"date": date},
 	)

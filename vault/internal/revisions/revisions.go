@@ -183,12 +183,13 @@ func (m *Manager) List(postID string, limit int) ([]*core.Record, error) {
 		limit = 50
 	}
 	records, err := m.app.FindRecordsByFilter(
-		"revisions", "target='"+postID+"'", "", limit, 0,
+		"revisions", "target={:postID}", "-created,-id", limit, 0,
+		dbx.Params{"postID": postID},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("revisions: query failed: %w", err)
 	}
-	// Sort newest first: by created time, with id as tiebreaker for same-millisecond entries
+	// Keep explicit stable tiebreaking in case created timestamps match down to the ms.
 	slices.SortStableFunc(records, func(a, b *core.Record) int {
 		if t := a.GetDateTime("created").Time().Compare(b.GetDateTime("created").Time()); t != 0 {
 			return -t // descending: newer first

@@ -55,6 +55,10 @@ func TestGenerateSitemap_ContainsURLs(t *testing.T) {
 			t.Errorf("sitemap XML missing %q", s)
 		}
 	}
+	// CORN-17 #126: zero LastMod must omit <lastmod> instead of emitting 0001-01-01.
+	if strings.Contains(xmlStr, "0001-01-01") || strings.Contains(xmlStr, "<lastmod>") {
+		t.Errorf("zero LastMod must be omitted from sitemap XML, got:\n%s", xmlStr)
+	}
 }
 
 func TestGenerateSitemap_Empty(t *testing.T) {

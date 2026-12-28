@@ -1,6 +1,7 @@
 package site
 
 import (
+	"errors"
 	"os"
 	"testing"
 
@@ -95,5 +96,38 @@ func TestGetInfo_Defaults(t *testing.T) {
 	// Empty siteDesc should fall back to SiteName ("Vanblog")
 	if info.Description != "Vanblog" && info.Description != "" {
 		t.Errorf("Description = %q, want 'Vanblog' or empty", info.Description)
+	}
+}
+
+// TestDisplayNumberDistinguishesWrongTypeFromAbsent guards CORN-17 #112:
+// an explicit non-numeric value (like "30") must return a non-absent error
+// rather than ErrDisplayOptionAbsent so fail-closed callers skip pruning.
+func TestDisplayNumberDistinguishesWrongTypeFromAbsent(t *testing.T) {
+	app := setupApp(t)
+	rec, err := Get(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := DisplayNumber(app, "backupKeep"); !errors.Is(err, ErrDisplayOptionAbsent) {
+		t.Fatalf("absent key err = %v, want ErrDisplayOptionAbsent", err)
+	}
+
+	rec.Set("displayOptions", `{"backupKeep":"30"}`)
+	if err := app.SaveNoValidate(rec); err != nil {
+		t.Fatal(err)
+	}
+	_, err = DisplayNumber(app, "backupKeep")
+	if err == nil || errors.Is(err, ErrDisplayOptionAbsent) {
+		t.Fatalf("wrong-type key err = %v, want non-absent error", err)
+	}
+
+	rec.Set("displayOptions", `{"backupKeep":14}`)
+	if err := app.SaveNoValidate(rec); err != nil {
+		t.Fatal(err)
+	}
+	v, err := DisplayNumber(app, "backupKeep")
+	if err != nil || v != 14 {
+		t.Fatalf("valid numeric key = (%v, %v), want (14, nil)", v, err)
 	}
 }
