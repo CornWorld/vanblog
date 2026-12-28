@@ -12,9 +12,8 @@
 /* admin-ui 原语（scripts/admin-ui.ts）在 JS 里拼 Tailwind 类名，需扫描 */
 @source "../scripts/**/*.ts";
 
-/* ── Legacy plugin templates and root Pack Astro sources — Tailwind must scan these for utility classes ── */
-@source "../../plugins/**/frontend/**/*.html";
-@source "../../packs/**/*.astro";
+/* ── Root Pack Astro sources — Tailwind must scan these for utility classes ── */
+@source "../../../packs/**/*.astro";
 
 /* ── Tailwind v4 variant for `:not(.dark)` ──
    Useful to override global styles that target `.dark` ancestor so they

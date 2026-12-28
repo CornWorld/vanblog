@@ -18,6 +18,7 @@ import ErrorState from '../components/ErrorState.astro';
 import { isAuthenticated, safe } from '@vanblog/sdk';
 import type { Post } from '@vanblog/sdk';
 import { getAuthorCardProps } from '../lib/viewModel';
+import { wordCount } from '../lib/wordCount';
 const pb = Astro.locals.pb;
 
 const { data: result, error } = await safe(
@@ -26,7 +27,7 @@ const { data: result, error } = await safe(
 );
 const posts = result?.items ?? [];
 const postCount = result?.totalItems ?? posts.length;
-const totalChars = posts.reduce((sum: number, p: Post) => sum + (p.content?.length || 0), 0);
+const totalChars = posts.reduce((sum: number, p: Post) => sum + wordCount(p.content), 0);
 
 // AuthorCard 侧栏 view model（归档非原版页面，但与其他内容页保持一致）。
 const site = await Astro.locals.getSite();

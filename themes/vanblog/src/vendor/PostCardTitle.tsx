@@ -24,7 +24,11 @@ const encodeQuerystring = (s: string) => {
   if (!s) {
     return "";
   }
-  return s.replace(/#/g, "%23").replace(/\//g, "%2F");
+  return s
+    .replace(/%/g, "%25")
+    .replace(/#/g, "%23")
+    .replace(/\//g, "%2F")
+    .replace(/\?/g, "%3F");
 };
 
 const getTarget = (newTab: boolean) => (newTab ? "_blank" : "_self");
@@ -106,6 +110,8 @@ export function SubTitle(props: {
   views?: number;
   /** 主题设置 showViews: false 时隐藏浏览量 */
   showViews?: boolean;
+  /** 锁定态下不乐观 +1 浏览量，待解锁成功后由 PostCard 翻转为 false 再递增 */
+  locked?: boolean;
   /** 文章字数与预计阅读时间(仅文章详情非锁定态展示) */
   readingStats?: ReadingStats | null;
   /** 配了评论服务:计数取到之前显示「...」;没配评论服务就是 0,没有可取的东西。 */
@@ -198,7 +204,7 @@ export function SubTitle(props: {
               ></path>
             </svg>
           </span>
-          <Viewer shouldAddViewer={props.type != "overview"} id={String(props.id)} initial={props.views ?? 0} />
+          <Viewer shouldAddViewer={props.type != "overview" && !props.locked} id={String(props.id)} initial={props.views ?? 0} />
         </span>
       )}
       {readingSummary && (

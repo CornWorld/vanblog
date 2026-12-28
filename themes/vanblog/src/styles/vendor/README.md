@@ -4,9 +4,9 @@
 
 **权威清单在 [`src/vendor/upstream.manifest.json`](../../vendor/upstream.manifest.json)**——每个文件的血缘(`upstream[]`)、类别(`derivation`)、适配(`rewrites`)、本地修复(`patches`)逐条登记,`node scripts/dev/vendor-sync.mjs check` 机器校验。本文件只保留约定。
 
-## 现存文件(10)
+## 现存文件(12)
 
-`custom-container` `github-markdown` `loader` `scrollbar` `side-bar` `tip-card` `toc` `upstream-globals`(globals.css + 暗色变体自上游构建产物移植) `upstream-var` `zoom`——逐文件适配见 manifest,此处不再重复(历史清单曾与本目录实际漂移,已废弃)。
+`custom-container` `github-markdown` `loader` `resilient-image` `scrollbar` `side-bar` `site-name-layout` `tip-card` `toc` `upstream-globals`(globals.css + 暗色变体自上游构建产物移植) `upstream-var` `zoom`——逐文件适配见 manifest,此处不再重复(历史清单曾与本目录实际漂移,已废弃)。
 
 ## 上游 styles/ 未搬运
 

@@ -294,33 +294,57 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
 
     // ── 自定义字段（meta）键值行 ──
     const metaRows = $('meta-rows');
-    function addMetaRow(key = '', value = '') {
+    const origMetaValues = new WeakMap<Element, unknown>();
+    function formatMetaDisplay(val: unknown): string {
+      if (val === null || val === undefined) return '';
+      if (typeof val === 'object') {
+        try { return JSON.stringify(val); } catch { return String(val); }
+      }
+      return String(val);
+    }
+    function addMetaRow(key = '', value: unknown = '', hasOriginal = false) {
       const row = document.createElement('div');
       row.className = 'flex gap-2';
       row.innerHTML =
         '<input class="meta-k w-44 px-1.5 py-0.5" placeholder="key（如 cover）" />' +
         '<input class="meta-v flex-1 px-1.5 py-0.5" placeholder="value" />' +
         '<button type="button" class="meta-del btn btn-sm">删除</button>';
+      const display = hasOriginal ? formatMetaDisplay(value) : String(value ?? '');
       (row.querySelector('.meta-k') as HTMLInputElement).value = key;
-      (row.querySelector('.meta-v') as HTMLInputElement).value = value;
+      (row.querySelector('.meta-v') as HTMLInputElement).value = display;
+      if (hasOriginal) {
+        row.dataset.origKey = key;
+        row.dataset.origDisplay = display;
+        origMetaValues.set(row, value);
+      }
       row.querySelector('.meta-del')?.addEventListener('click', () => row.remove());
       metaRows.appendChild(row);
     }
-    for (const [k, v] of Object.entries(postMeta || {})) addMetaRow(k, String(v ?? ''));
+    for (const [k, v] of Object.entries(postMeta || {})) addMetaRow(k, v, true);
     $('meta-add').addEventListener('click', () => addMetaRow());
     function collectMeta(): Record<string, unknown> {
       const out: Record<string, unknown> = {};
       for (const row of metaRows.children) {
-        const k = (row.querySelector('.meta-k') as HTMLInputElement).value.trim();
+        const el = row as HTMLElement;
+        const k = (el.querySelector('.meta-k') as HTMLInputElement).value.trim();
         if (!k) continue;
-        const raw = (row.querySelector('.meta-v') as HTMLInputElement).value;
-        const v: unknown = raw === 'true' ? true : raw === 'false' ? false : raw;
+        const raw = (el.querySelector('.meta-v') as HTMLInputElement).value;
+        // 未修改的原键保留原始 JSON 类型（避免数字/数组/对象/文本 "true" 失真）
+        if (origMetaValues.has(el) && el.dataset.origKey === k && el.dataset.origDisplay === raw) {
+          out[k] = origMetaValues.get(el);
+          continue;
+        }
+        const trimmed = raw.trim();
+        let v: unknown = raw === 'true' ? true : raw === 'false' ? false : raw;
+        if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+          try { v = JSON.parse(trimmed); } catch { /* 保留原始字符串 */ }
+        }
         out[k] = v;
       }
       return out;
     }
 
-    // ── 标签 Chip ──
+    // ── 标签 Chip（统一走容器事件委托，避免动态按钮重复翻转 aria-pressed）──
     const tagChips = $('tag-chips');
     function addTagChip(id: string, name: string, pressed = true) {
       const b = document.createElement('button');
@@ -329,10 +353,6 @@ const coverValue = typeof postMeta.cover === 'string' ? postMeta.cover : '';
       b.setAttribute('aria-pressed', String(pressed));
       b.dataset.id = id;
       b.textContent = '#' + name;
-      b.addEventListener('click', () => {
-        b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
-        markDirty();
-      });
       tagChips.appendChild(b);
     }
     tagChips.addEventListener('click', (e: any) => {

@@ -142,6 +142,21 @@ function checkMobile() {
 }
 
 // ─── Main init ────────────────────────────────────────────────
+function startLoad() {
+  if (!widgetRoot) return;
+  widgetRoot.dataset.state = "loading";
+  loadWidgetScript()
+    .then(() => {
+      widgetRoot.dataset.state = "ready";
+      moveWidgetIntoNamespace();
+      checkMobile();
+    })
+    .catch((err) => {
+      console.warn("[live2d-companion] widget load failed", err);
+      renderFallback(err);
+    });
+}
+
 function init() {
   if (document.querySelector(ROOT_SELECTOR)) return;
 
@@ -153,17 +168,7 @@ function init() {
 
   window.addEventListener("resize", checkMobile);
   checkMobile();
-
-  loadWidgetScript()
-    .then(() => {
-      widgetRoot.dataset.state = "ready";
-      moveWidgetIntoNamespace();
-      checkMobile();
-    })
-    .catch((err) => {
-      console.warn("[live2d-companion] widget load failed", err);
-      renderFallback(err);
-    });
+  startLoad();
 }
 
 function moveWidgetIntoNamespace() {
@@ -307,8 +312,7 @@ function renderFallback(error) {
           onClick: () => {
             fallbackShown = false;
             widgetRoot.innerHTML = "";
-            widgetRoot.dataset.state = "loading";
-            init();
+            startLoad();
           },
         },
         "Retry"
@@ -321,13 +325,17 @@ function renderFallback(error) {
 // ─── Backend persistence ──────────────────────────────────────
 async function fetchConfigRecordId() {
   const pb = self.vanblog?.pb;
-  if (!pb) return null;
+  if (!pb) throw new Error("PocketBase client unavailable");
   try {
     const record = await pb.collection(COLLECTION).getFirstListItem("1=1");
     return record.id;
-  } catch {
-    console.warn("[live2d-companion] live2d_config record not found");
-    return null;
+  } catch (err) {
+    // 仅确认 404（表空）时返回 null 允许 create；超时/网络/5xx 向上抛错，
+    // 防止在已有记录时误新建重复配置行。
+    if (err && typeof err === "object" && Number(err.status) === 404) {
+      return null;
+    }
+    throw err;
   }
 }
 

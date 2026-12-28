@@ -26,7 +26,6 @@ const LEGACY_RATCHET = new Map([
   ['index.astro', 195],
   ['media.astro', 239],
   ['trash.astro', 116],
-  ['users.astro', 95],
 ]);
 
 /**

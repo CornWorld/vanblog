@@ -128,6 +128,14 @@ const isDev = process.env.VANBLOG_MODE === 'dev';
     const encoder = new TextEncoder();
     let wsOpen = false;
 
+    let pendingRetryTimer: ReturnType<typeof setTimeout> | null = null;
+    function clearPendingRetry() {
+      if (pendingRetryTimer !== null) {
+        clearTimeout(pendingRetryTimer);
+        pendingRetryTimer = null;
+      }
+    }
+
     ws.onopen = () => {
       wsOpen = true;
       sendResize();
@@ -135,6 +143,7 @@ const isDev = process.env.VANBLOG_MODE === 'dev';
     };
     ws.onclose = () => {
       wsOpen = false;
+      clearPendingRetry();
       term.write('\r\n\x1b[90m[连接已断开,刷新页面重开]\x1b[0m\r\n');
     };
     ws.onmessage = (ev) => {
@@ -162,17 +171,33 @@ const isDev = process.env.VANBLOG_MODE === 'dev';
       document.getElementById('pending-text')!.textContent = prompt;
       bar.classList.remove('hidden');
       const send = () => {
+        clearPendingRetry();
         bar.classList.add('hidden');
+        const MAX_CONNECT_WAIT_MS = 5000;
+        const startedAt = Date.now();
         const trySend = () => {
-          if (!wsOpen) { setTimeout(trySend, 200); return; }
-          ws.send(encoder.encode(prompt));
-          ws.send(encoder.encode('\r'));
-          term.focus();
+          pendingRetryTimer = null;
+          if (wsOpen && ws.readyState === WebSocket.OPEN) {
+            ws.send(encoder.encode(prompt));
+            ws.send(encoder.encode('\r'));
+            term.focus();
+            return;
+          }
+          // 仅在首次建连（CONNECTING）且未超时时有限等待；断线或超时立即终止并恢复提示栏
+          if (ws.readyState === WebSocket.CONNECTING && Date.now() - startedAt < MAX_CONNECT_WAIT_MS) {
+            pendingRetryTimer = setTimeout(trySend, 200);
+            return;
+          }
+          bar.classList.remove('hidden');
+          term.write('\r\n\x1b[31m[任务未发送: 终端连接未就绪或已断开，请刷新页面重开]\x1b[0m\r\n');
         };
         trySend();
       };
       document.getElementById('pending-send')!.onclick = send;
-      document.getElementById('pending-cancel')!.onclick = () => bar.classList.add('hidden');
+      document.getElementById('pending-cancel')!.onclick = () => {
+        clearPendingRetry();
+        bar.classList.add('hidden');
+      };
     }
 
     document.querySelectorAll<HTMLButtonElement>('.preset-btn').forEach((btn) => {

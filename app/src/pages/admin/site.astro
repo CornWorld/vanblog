@@ -261,7 +261,7 @@ const settingsSchema = themes.find((t) => t.name === currentTheme)?.settings ?? 
             </details>
           </fieldset>
 
-          <fieldset class="grid grid-cols-[160px_1fr] gap-2 items-center border border-[var(--border)] p-4">
+          <fieldset id="theme-settings-fieldset" data-settings-theme={currentTheme} class="grid grid-cols-[160px_1fr] gap-2 items-center border border-[var(--border)] p-4">
             <legend>主题设置（{currentTheme}）</legend>
             {Object.keys(settingsSchema).length === 0 ? (
               <p class="text-sm text-[var(--text-muted)] col-span-2">当前主题未声明可配置项（theme.json 的 settings 字段）。</p>
@@ -516,11 +516,17 @@ const settingsSchema = themes.find((t) => t.name === currentTheme)?.settings ?? 
       } catch { /* ignore */ }
 
       // ── 主题设置：schema 驱动表单 → PUT theme-settings（独立保存）──
+      // 目标主题绑定到渲染此表单的主题（data-settings-theme），而非可能已点击但未保存的 activeTheme，
+      // 防止切换主题卡片后误把旧主题表单写到新主题。
       const tsSave = document.getElementById('theme-settings-save');
       if (tsSave) {
         tsSave.addEventListener('click', async () => {
           const status = document.getElementById('theme-settings-status');
-          const themeName = document.querySelector<HTMLInputElement>('[name="activeTheme"]')?.value || 'vanblog';
+          const fieldset = document.getElementById('theme-settings-fieldset') as HTMLElement | null;
+          const themeName =
+            fieldset?.dataset.settingsTheme ||
+            document.querySelector<HTMLInputElement>('[name="activeTheme"]')?.value ||
+            'vanblog';
           const values: Record<string, unknown> = {};
           document.querySelectorAll<HTMLInputElement>('[data-theme-setting]').forEach((el) => {
             const key = el.getAttribute('data-theme-setting');

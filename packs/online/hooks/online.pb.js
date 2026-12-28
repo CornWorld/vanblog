@@ -67,6 +67,7 @@ routerAdd("GET", "/api/packs/online", (c) => {
     );
   } catch (err) {
     console.error("[online] online count failed:", err);
+    return c.json(500, { ok: false, error: "online count failed" });
   }
 
   return c.json(200, { ok: true, online });

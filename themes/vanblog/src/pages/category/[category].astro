@@ -17,6 +17,7 @@ import TimeLineItem from '../../vendor/TimeLineItem';
 import { safe } from '@vanblog/sdk';
 import type { Category } from '@vanblog/sdk';
 import { getAuthorCardProps } from '../../lib/viewModel';
+import { wordCount } from '../../lib/wordCount';
 
 const pb = Astro.locals.pb;
 const { category: name } = Astro.params;
@@ -37,7 +38,7 @@ const { data: result } = await safe(
   'category',
 );
 const posts = result?.items ?? [];
-const wordTotal = posts.reduce((sum, p) => sum + (p.content?.length || 0), 0);
+const wordTotal = posts.reduce((sum, p) => sum + wordCount(p.content), 0);
 const site = await Astro.locals.getSite();
 const authorCard = await getAuthorCardProps(pb, site);
 const openInNewWindow = site?.displayOptions?.openArticleLinksInNewWindow === true;

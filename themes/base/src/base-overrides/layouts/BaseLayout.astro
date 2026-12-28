@@ -103,7 +103,9 @@ const paletteTypeMap = buildPaletteTypeMap(
         )}
       </nav>
     </header>
-    {bannerUrl && <img src={bannerUrl} alt="" style="display:block;margin:1rem auto 0;max-width:100%;" />}
+    {bannerUrl && ((path ?? Astro.url.pathname).replace(/^\/themes\/[^/]+/, '') === '/' || (path ?? Astro.url.pathname).replace(/^\/themes\/[^/]+/, '') === '') && (
+      <img src={bannerUrl} alt="" style="display:block;margin:1rem auto 0;max-width:100%;" />
+    )}
 
     <main>
       <slot />

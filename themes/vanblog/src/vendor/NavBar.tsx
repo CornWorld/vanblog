@@ -48,13 +48,17 @@ export interface MenuItem {
   children?: MenuItem[];
 }
 
-/** 上游 utils/encode.ts encodeQuerystring 内联(分类名里的 # 与 / 转义)。 */
+/** 上游 utils/encode.ts encodeQuerystring 内联(分类名里的 % / # / ? 转义)。 */
 // SEAM(inline-encodequerystring)
 const encodeQuerystring = (s: string) => {
   if (!s) {
     return "";
   }
-  return s.replace(/#/g, "%23").replace(/\//g, "%2F");
+  return s
+    .replace(/%/g, "%25")
+    .replace(/#/g, "%23")
+    .replace(/\//g, "%2F")
+    .replace(/\?/g, "%3F");
 };
 export default function (props: {
   logo: string;

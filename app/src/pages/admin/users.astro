@@ -86,17 +86,17 @@ const adminCount = users.filter((u: any) => u.role === 'admin').length;
   </table>
   </div>
 <script is:inline type="application/json" id="users-data" set:html={JSON.stringify({ adminCount })} />
-  <script is:inline>
-    const { adminCount } = JSON.parse(document.getElementById('users-data').textContent);
-    // 懒解析：is:inline 脚本先于 AdminLayout 的 initClient 模块执行，
-    // 顶层直接取 self.vanblog.pb 会让整个脚本在解析期崩掉（表单裸提交）。
-    const getPb = () => self.vanblog?.pb;
+  <script>
+    const win = window as any;
+    const dataEl = document.getElementById('users-data');
+    let adminCount: number = dataEl ? (JSON.parse(dataEl.textContent || '{}').adminCount ?? 0) : 0;
+    const getPb = () => win.vanblog?.pb;
 
-    document.getElementById('new-user').addEventListener('submit', async (e) => {
+    document.getElementById('new-user')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const pb = getPb();
-      if (!pb) return self.vanblogUI?.toast('登录已失效，请重新登录', 'error');
-      const fd = new FormData(e.currentTarget);
+      if (!pb) return win.vanblogUI?.toast('登录已失效，请重新登录', 'error');
+      const fd = new FormData(e.currentTarget as HTMLFormElement);
       try {
         await pb.collection('users').create({
           username: fd.get('username'),
@@ -108,43 +108,51 @@ const adminCount = users.filter((u: any) => u.role === 'admin').length;
           permissions: [],
         });
         location.reload();
-      } catch (err) { self.vanblogUI?.toast('新建失败: ' + (err).message, 'error'); }
+      } catch (err: any) { win.vanblogUI?.toast('新建失败: ' + err.message, 'error'); }
     });
 
     // Demoting the last admin locks all admin routes (UpdateRule
     // @request.auth.role = "admin"). Block before the request — pb returns
     // 404 on the next save, which looks like a mystery bug.
-    function isLastAdminDowngrade(tr) {
-      const roleSel = tr.querySelector('.f-role');
+    function isLastAdminDowngrade(tr: HTMLTableRowElement): boolean {
+      const roleSel = tr.querySelector<HTMLSelectElement>('.f-role');
       const wasAdmin = tr.dataset.role === 'admin';
-      const willAdmin = roleSel.value === 'admin';
+      const willAdmin = roleSel?.value === 'admin';
       return wasAdmin && !willAdmin && adminCount <= 1;
     }
 
-    document.querySelectorAll('tr[data-id]').forEach((tr) => {
-      const id = tr.dataset.id;
-      tr.querySelector('.btn-save').onclick = async () => {
+    document.querySelectorAll<HTMLTableRowElement>('tr[data-id]').forEach((tr) => {
+      const id = tr.dataset.id!;
+      tr.querySelector<HTMLButtonElement>('.btn-save')!.onclick = async () => {
         const pb = getPb();
-        if (!pb) return self.vanblogUI?.toast('登录已失效，请重新登录', 'error');
+        if (!pb) return win.vanblogUI?.toast('登录已失效，请重新登录', 'error');
         if (isLastAdminDowngrade(tr)) {
-          self.vanblogUI?.toast('无法降级：这是系统里唯一的管理员。请先把另一个用户提升为管理员。', 'error', 5000);
+          win.vanblogUI?.toast('无法降级：这是系统里唯一的管理员。请先把另一个用户提升为管理员。', 'error', 5000);
           return;
         }
-        const perms = Array.from(tr.querySelectorAll('.f-perm:checked')).map((c) => c.value);
+        const roleSel = tr.querySelector<HTMLSelectElement>('.f-role')!;
+        const nickInput = tr.querySelector<HTMLInputElement>('.f-nickname')!;
+        const newRole = roleSel.value;
+        const wasAdmin = tr.dataset.role === 'admin';
+        const perms = Array.from(tr.querySelectorAll<HTMLInputElement>('.f-perm:checked')).map((c) => c.value);
         try {
           await pb.collection('users').update(id, {
-            nickname: tr.querySelector('.f-nickname').value,
-            role: tr.querySelector('.f-role').value,
+            nickname: nickInput.value,
+            role: newRole,
             permissions: perms,
           });
-          self.vanblogUI?.toast('已保存', 'success');
-        } catch (err) { self.vanblogUI?.toast('保存失败: ' + (err).message, 'error'); }
+          // CORN-17 #86: 角色保存成功后同步行状态与 adminCount，防止连续降级锁死后台
+          tr.dataset.role = newRole;
+          if (wasAdmin && newRole !== 'admin') adminCount = Math.max(0, adminCount - 1);
+          else if (!wasAdmin && newRole === 'admin') adminCount += 1;
+          win.vanblogUI?.toast('已保存', 'success');
+        } catch (err: any) { win.vanblogUI?.toast('保存失败: ' + err.message, 'error'); }
       };
-      tr.querySelector('.btn-reset').onclick = async () => {
+      tr.querySelector<HTMLButtonElement>('.btn-reset')!.onclick = async () => {
         const pb = getPb();
-        if (!pb) return self.vanblogUI?.toast('登录已失效，请重新登录', 'error');
+        if (!pb) return win.vanblogUI?.toast('登录已失效，请重新登录', 'error');
         const username = tr.querySelector('td')?.textContent?.trim() || '该用户';
-        const pw = await self.vanblogUI?.promptDialog({
+        const pw = await win.vanblogUI?.promptDialog({
           title: `重置密码 — ${username}`,
           message: '新密码至少 8 位。重置后请通知该用户重新登录。',
           label: '新密码',
@@ -152,23 +160,23 @@ const adminCount = users.filter((u: any) => u.role === 'admin').length;
           placeholder: '至少 8 位',
           confirmText: '重置',
           danger: true,
-          validate: (v) => (v.length >= 8 ? null : '密码至少 8 位'),
+          validate: (v: string) => (v.length >= 8 ? null : '密码至少 8 位'),
         });
         if (!pw) return;
         try {
           await pb.collection('users').update(id, { password: pw, passwordConfirm: pw });
-          self.vanblogUI?.toast('密码已重置', 'success');
-        } catch (err) { self.vanblogUI?.toast('重置失败: ' + (err).message, 'error'); }
+          win.vanblogUI?.toast('密码已重置', 'success');
+        } catch (err: any) { win.vanblogUI?.toast('重置失败: ' + err.message, 'error'); }
       };
-      tr.querySelector('.btn-del').onclick = async () => {
+      tr.querySelector<HTMLButtonElement>('.btn-del')!.onclick = async () => {
         const pb = getPb();
-        if (!pb) return self.vanblogUI?.toast('登录已失效，请重新登录', 'error');
+        if (!pb) return win.vanblogUI?.toast('登录已失效，请重新登录', 'error');
         if (tr.dataset.role === 'admin' && adminCount <= 1) {
-          self.vanblogUI?.toast('无法删除：这是系统里唯一的管理员。', 'error');
+          win.vanblogUI?.toast('无法删除：这是系统里唯一的管理员。', 'error');
           return;
         }
         const name = tr.dataset.username || '该用户';
-        if (!(await self.vanblogUI?.confirmDialog({
+        if (!(await win.vanblogUI?.confirmDialog({
           title: '删除用户',
           message: `确定删除用户 ${name}？该操作不可撤销。`,
           confirmText: '删除',
@@ -176,8 +184,9 @@ const adminCount = users.filter((u: any) => u.role === 'admin').length;
         }))) return;
         try {
           await pb.vanblog.users.delete(id);
+          if (tr.dataset.role === 'admin') adminCount = Math.max(0, adminCount - 1);
           tr.remove();
-        } catch (err) { self.vanblogUI?.toast('删除失败: ' + (err).message, 'error'); }
+        } catch (err: any) { win.vanblogUI?.toast('删除失败: ' + err.message, 'error'); }
       };
     });
   </script>

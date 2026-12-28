@@ -13,7 +13,11 @@ const encodeQuerystring = (s: string) => {
   if (!s) {
     return "";
   }
-  return s.replace(/#/g, "%23").replace(/\//g, "%2F");
+  return s
+    .replace(/%/g, "%25")
+    .replace(/#/g, "%23")
+    .replace(/\//g, "%2F")
+    .replace(/\?/g, "%3F");
 };
 
 const getTarget = (newTab: boolean) => (newTab ? "_blank" : "_self");
