@@ -63,7 +63,7 @@ cd out && zip -r ../vanblog-import.zip . && cd ..
 
 1. 打开新版后台 → 「数据迁移」。
 2. 上传 `vanblog-import.zip`。
-3. 页面返回 `{posts: N, errors: []}` 即成功；`errors` 非空时逐条看原因，其余文章已正常导入。重复导入同一包会因 pathname 唯一索引整批被拒，不会产生重复文章。
+3. 页面返回 `{posts: N, errors: []}` 即成功；`errors` 非空时逐条看原因，其余文章已按篇事务独立提交。注意导入并非整批幂等：带 `pathname` 的文章重复导入会因唯一索引跳过，但空 `pathname` 文章不受唯一索引约束，重试前请核对失败列表、仅重投失败项。
 
 命令行方式：
 

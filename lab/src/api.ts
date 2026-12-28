@@ -22,6 +22,8 @@ export interface RunSummary {
   langfuse: { enabled: boolean; host: string } | null;
 }
 
+export type BlockedCheck = string | { check: string; reason?: string };
+
 export interface Score {
   status?: string;
   summary?: string;
@@ -33,7 +35,7 @@ export interface Score {
     pct: number;
   };
   static?: { passed: string[]; failed: string[]; skipped: string[] };
-  runtime?: { passed: string[]; failed: string[]; blocked: string[] };
+  runtime?: { passed: string[]; failed: string[]; blocked: BlockedCheck[] };
 }
 
 export interface RunDetail extends RunSummary {

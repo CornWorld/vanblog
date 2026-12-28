@@ -100,21 +100,22 @@ def main():
         gy = y_v(gv, 100)
         E_add(f'<line x1="{ox}" y1="{gy}" x2="{ox+PLOT_W}" y2="{gy}" stroke="#e5e5e5"/>')
         E_add(f'<text x="{ox-6}" y="{gy+4}" text-anchor="end" font-size="10" fill="#888">{gv}</text>')
-    for post in posts_set:
-        color = POST_COLORS[posts_set.index(post) % len(POST_COLORS)]
+    for post_idx, post in enumerate(posts_set):
+        color = POST_COLORS[post_idx % len(POST_COLORS)]
         items = [r for r in rows if r["posts"] == post and not r["oom"]]
         bw = 16
-        for i, r in enumerate(sorted(items, key=lambda x: x["mem_mb"])):
-            bx = xm[r["mem_mb"]] - 20 + i * (bw + 3)
+        group_w = len(posts_set) * (bw + 3) - 3
+        for r in sorted(items, key=lambda x: x["mem_mb"]):
+            bx = ox + xm[r["mem_mb"]] - group_w / 2 + post_idx * (bw + 3)
             bh = r["success"] / 100 * PLOT_H
             fb = "#e15759" if r["success"] < 95 else color
             E_add(f'<rect x="{bx}" y="{y_v(r["success"],100)}" width="{bw}" height="{max(bh,1)}" '
               f'fill="{fb}" opacity="0.85"><title>{r["mem"]}/{r["posts"]}posts: {r["success"]:.1f}%</title></rect>')
             E_add(f'<text x="{bx+bw/2}" y="{y_v(r["success"],100)+bh+12}" text-anchor="middle" font-size="9">{r["success"]:.0f}</text>')
         if items:
-            E_add(f'<text x="{xm[items[0]["mem_mb"]]-20}" y="{MT+PLOT_H+16}" text-anchor="middle" font-size="11" fill="{color}">{post} posts</text>')
+            E_add(f'<text x="{ox + post_idx * 70 + 30}" y="{MT-6}" text-anchor="middle" font-size="11" fill="{color}">{post} posts</text>')
     for m, xx in xm.items():
-        E_add(f'<text x="{xx}" y="{MT+PLOT_H+34}" text-anchor="middle" font-size="11">{m}MB</text>')
+        E_add(f'<text x="{ox+xx}" y="{MT+PLOT_H+34}" text-anchor="middle" font-size="11">{m}MB</text>')
 
     # ── Chart 2: Latency ──
     ox2 = ML + PLOT_W + 40
@@ -144,14 +145,15 @@ def main():
             txt(xm[r["mem_mb"]], y_v(r["p99"], maxlat) + oy2 if False else MT + PLOT_H - 10,
                 "OOM", 12, fill="#c0392b")
 
-    # table of numeric results
+    # table of numeric results (dynamically expand SVG height so >4 rows are never clipped)
     ty = H - 48
     txt(ML, ty, "mem  posts  success%   p50    p99   oom", 12, weight="bold")
     for r in sorted(rows, key=lambda x: (x["mem_mb"], x["posts"])):
         ty += 18
         txt(ML, ty, f'{r["mem"]:>4}×{r["posts"]:<4} {r["success"]:>7.1f}% {r["p50"]:>7.1f} {r["p99"]:>7.1f} {"YES" if r["oom"] else "no":>4}', 11)
 
-    svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H+30}">' + "".join(E) + "</svg>"
+    total_h = max(H + 30, ty + 24)
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{total_h}">' + "".join(E) + "</svg>"
     open(out, "w").write(svg)
     print(f"SVG → {out}")
     for r in sorted(rows, key=lambda x: (x["mem_mb"], x["posts"])):

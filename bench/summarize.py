@@ -35,33 +35,33 @@ def load_results(dirpath):
             if p == "mem": mem = parts[i+1]
             if p == "posts": postcount = int(parts[i+1])
             if p.startswith("run"): run = int(p[3:])
-        if not d.get("actual_qps"): continue
         d.update(mem=mem, posts=postcount, run=run)
         runs.append(d)
     return runs
 
 def summarize(runs):
-    """按 (mem, posts) 分组，取中位数"""
+    """按 (mem, posts) 分组，各列独立取 statistics.median 并保留零速率/OOM 轮次"""
     groups = defaultdict(list)
     for r in runs:
         groups[(r["mem"], r["posts"])].append(r)
     rows = []
     for (mem, posts), rs in sorted(groups.items()):
-        rs_sorted = sorted(rs, key=lambda r: r.get("actual_qps", 0) or 0)
-        n = len(rs)
-        med = rs_sorted[max(0, n//2 - 1)] if n else None
-        # 中位数（偶数取下中位，逼近真中位）
-        if med is None: continue
+        valid = [r for r in rs if not r.get("failed") and (r.get("actual_qps") or 0) > 0]
+        qps_vals = [float(r.get("actual_qps") or 0) for r in valid]
+        succ_vals = [float(r.get("success_rate") or 0) * 100 for r in valid]
+        p50_vals = [float((r.get("latency_ms") or {}).get("p50", 0)) for r in valid]
+        p99_vals = [float((r.get("latency_ms") or {}).get("p99", 0)) for r in valid]
+        bytes_vals = [float(r.get("bytes_transferred") or 0) for r in valid]
         rows.append({
-            "mem": mem, "posts": posts, "runs": n,
-            "qps_med": med.get("actual_qps", 0),
-            "qps_min": min((r.get("actual_qps") or 0) for r in rs),
-            "qps_max": max((r.get("actual_qps") or 0) for r in rs),
-            "success_med": (med.get("success_rate") or 0) * 100,
-            "p99_med": med.get("latency_ms", {}).get("p99", 0),
-            "p50_med": med.get("latency_ms", {}).get("p50", 0),
+            "mem": mem, "posts": posts, "runs": len(rs), "valid_runs": len(valid),
+            "qps_med": median(qps_vals) if qps_vals else 0.0,
+            "qps_min": min(qps_vals) if qps_vals else 0.0,
+            "qps_max": max(qps_vals) if qps_vals else 0.0,
+            "success_med": median(succ_vals) if succ_vals else 0.0,
+            "p99_med": median(p99_vals) if p99_vals else 0.0,
+            "p50_med": median(p50_vals) if p50_vals else 0.0,
             "oom": any(r.get("server_oom_killed") for r in rs),
-            "bytes_med": med.get("bytes_transferred", 0),
+            "bytes_med": median(bytes_vals) if bytes_vals else 0.0,
         })
     return rows
 

@@ -19,11 +19,11 @@
 #   ./run-bench.sh "512m 1g 2g 4g" "0 500"
 
 set -euo pipefail
-cd "$(dirname "$0")"
+# 先求绝对 SCRIPT_DIR 再切目录（从仓库根 bash bench/run-bench.sh 调用不重复拼接 bench/）
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$SCRIPT_DIR"
 
 IMAGE="${BENCH_IMAGE:-vanblog:bench-prod}"
-# 绝对路径（docker -v 需要绝对路径）
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 VEGETA="${BENCH_VEGETA:-$SCRIPT_DIR/bin/vegeta-linux-arm64}"
 MEM_LIST=${1:-"1g 2g"}
 POSTS_LIST=${2:-"0 500"}
@@ -31,6 +31,10 @@ QPS=${BENCH_QPS:-1000}
 DUR=${BENCH_DUR:-120}
 REPEAT=${BENCH_REPEAT:-3}
 RW=${BENCH_RW:-0}
+if [ "$RW" != "0" ]; then
+  echo "[matrix] ERROR: BENCH_RW=$RW is not implemented yet (all targets are GET); set BENCH_RW=0" >&2
+  exit 2
+fi
 VOL="vanblog-bench-pbdata"
 
 SERVER=vanblog-bench-server
@@ -53,7 +57,7 @@ server_up() {
     --memory="$mem" --memory-swap="$mem" \
     -v "$VOL":/pb_data \
     "$IMAGE" >/dev/null
-  for i in $(seq 1 60); do
+  for _ in $(seq 1 60); do
     if docker exec $SERVER wget -q -O /dev/null -T 1 http://127.0.0.1:8090/api/health 2>/dev/null; then
       return 0
     fi
@@ -130,7 +134,8 @@ run_round() {
   local mem=$1 posts=$2 rep=$3 token=$4
   local out="$RESULTS_DIR/mem_${mem}_posts_${posts}_run${rep}.json"
   # docker -v 需要绝对路径
-  local ABS_RESULTS="$SCRIPT_DIR/results/$(basename "$RESULTS_DIR")"
+  local ABS_RESULTS
+  ABS_RESULTS="$SCRIPT_DIR/results/$(basename "$RESULTS_DIR")"
 
   # 生成 targets（走 Caddy :8080 真实链路；token 用于授权）
   cat > "$RESULTS_DIR/targets.txt" <<EOF
@@ -168,9 +173,9 @@ EOF
   docker rm -f $CLIENT >/dev/null 2>&1 || true
 
   # 解析: 从 run_log.txt (vegeta report JSON 已在 stdout) 提取关键指标
-  python3 - "$out" "$RESULTS_DIR"/run_log.txt "$mem" "$posts" "$rep" <<'PYEOF'
+  python3 - "$out" "$RESULTS_DIR"/run_log.txt "$mem" "$posts" "$rep" "$QPS" <<'PYEOF'
 import json, sys, subprocess, os
-out_path, log_path, mem, posts, rep = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
+out_path, log_path, mem, posts, rep, target_qps = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], float(sys.argv[6])
 if not os.path.exists(log_path):
     json.dump({"failed": True, "reason": "no_log"}, open(out_path,"w"))
     print("    run: FAILED (no run_log)")
@@ -185,7 +190,8 @@ oom = subprocess.run(["docker","inspect","-f","{{.State.OOMKilled}}","vanblog-be
 lat = rj.get("latencies", {}) or {}
 result = {
     "mem": mem, "posts": int(posts), "run": int(rep),
-    "target_qps": rj.get("rate", 0), "actual_qps": rj.get("rate", 0),
+    "target_qps": target_qps, "actual_qps": rj.get("rate", 0),
+    "throughput_qps": rj.get("throughput", 0),
     "duration_s": rj.get("duration", 0)/1e9,
     "sent": rj.get("requests", 0), "success_rate": rj.get("success", 0),
     "bytes_transferred": (rj.get("bytes_in") or {}).get("total", 0),
@@ -230,7 +236,7 @@ for mem in $MEM_LIST; do
       log "  run $rep/$REPEAT"
       # 重启服务端确保每轮从相同状态开始（清掉上一轮的堆状态）
       docker restart $SERVER >/dev/null
-      for i in $(seq 1 30); do
+      for _ in $(seq 1 30); do
         docker exec $SERVER wget -q -O /dev/null -T 1 http://127.0.0.1:8090/api/health 2>/dev/null && break
         sleep 1
       done

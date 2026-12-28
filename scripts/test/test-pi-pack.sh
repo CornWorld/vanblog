@@ -128,10 +128,12 @@ while [[ $# -gt 0 ]]; do
     --keep-evidence|--debug) KEEP_EVIDENCE=true; shift ;;
     --skip-eval)       SKIP_EVAL=true; shift ;;
     --dry-run)         DRY_RUN=true; shift ;;
-    --run-id)          RUN_ID_OVERRIDE="$2"; shift 2 ;;
-    --agent-timeout)   AGENT_TIMEOUT_OVERRIDE="$2"; shift 2 ;;
-    --api-key)         AGENT_API_KEY_OVERRIDE="$2"; shift 2 ;;
-    --memory-dir)      MEMORY_DIR_OVERRIDE="$2"; shift 2 ;;
+    --run-id)          RUN_ID_OVERRIDE="${2:?--run-id requires a value}"; shift 2 ;;
+    --agent-timeout)   AGENT_TIMEOUT_OVERRIDE="${2:?--agent-timeout requires a value}"; shift 2 ;;
+    --model)           AGENT_MODEL_OVERRIDE="${2:?--model requires a value}"; shift 2 ;;
+    --base-url)        AGENT_BASE_URL_OVERRIDE="${2:?--base-url requires a value}"; shift 2 ;;
+    --api-key)         AGENT_API_KEY_OVERRIDE="${2:?--api-key requires a value}"; shift 2 ;;
+    --memory-dir)      MEMORY_DIR_OVERRIDE="${2:?--memory-dir requires a value}"; shift 2 ;;
     --help|-h)         echo "Usage: $0 [--no-build] [--cleanup] [--keep-evidence|--debug] [--skip-eval] [--dry-run] [--run-id <id>] [--agent-timeout <sec>] [--model <id>] [--base-url <url>] [--api-key <key>] [--memory-dir <dir>]"; exit 0 ;;
     *)                 echo "Unknown arg: $1"; exit 1 ;;
   esac

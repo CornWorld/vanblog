@@ -37,15 +37,16 @@ function NucleiJob() {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
-  const [jobs, { refetch }] = createResource(api.jobs);
-  const [lastRun] = createResource(api.lastRun);
+  const [jobs, { refetch: refetchJobs }] = createResource(api.jobs);
+  const [lastRun, { refetch: refetchLastRun }] = createResource(api.lastRun);
+  const refreshAll = () => Promise.all([refetchJobs(), refetchLastRun()]);
 
   const run = async () => {
     setBusy(true);
     setError(null);
     try {
       await api.runJob({ target: target(), seed: seed(), cleanup: cleanup() });
-      await refetch();
+      await refreshAll();
     } catch (err) {
       setError(String(err));
     } finally {
@@ -67,6 +68,8 @@ function NucleiJob() {
             <input
               type="checkbox"
               class="checkbox checkbox-sm"
+              checked={seed()}
+              onchange={(e) => setSeed(e.currentTarget.checked)}
             />
             seed fixture
           </label>
@@ -92,7 +95,7 @@ function NucleiJob() {
         </Show>
       </div>
       <LastRunCard run={lastRun() ?? null} />
-      <JobHistory jobs={jobs() ?? []} onRefresh={() => void refetch()} />
+      <JobHistory jobs={jobs() ?? []} onRefresh={() => void refreshAll()} />
     </>
   );
 }

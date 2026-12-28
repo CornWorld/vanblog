@@ -81,7 +81,7 @@ migrate(
 ## 5. 定下来的事
 
 - **命名空间**：迁移 ID 在 stage 时加 `pack--<name>--` 前缀。两个 Pack 都可以有 `0001_init.js`，也不会撞核心迁移。
-- **顺序**：只保证单个 Pack 内按数字 ID 升序。Pack 之间不保证顺序，也不支持跨 Pack 依赖。
+- **顺序**：单个 Pack 内按文件名**字典序（词法序）**升序执行——请使用固定宽度左补零编号（如 `0001_init.js`、`0002_add_col.js`，避免混用 `999_` 与 `1000_`），且已发布迁移不要改名。Pack 之间不保证顺序，也不支持跨 Pack 依赖。
 - **卸载不删表**：没有任何路径会执行 `down`，卸载 Pack 不会动它的 collection。
 - **老库兼容**：`up` 自己用 try/catch 做「已存在就返回」。现有库里的 Pack collection 最早由 Go 迁移建，那 4 个 Go 迁移后来删掉，换成了 Pack 自带的 JS 迁移。
 - **校验和 DDL 不合并**：`schema.ts` 只做 record 校验。它和 collection 定义可能漂移，这属于低严重度的类型漂移，由 PB 的字段校验兜底，不做 codegen。

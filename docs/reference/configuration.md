@@ -16,7 +16,7 @@ title: 配置参考
 | `VANBLOG_EMAIL`           | 是（建议） | `admin@example.com` | Let's Encrypt 证书到期通知邮箱。未设置会在启动时告警，证书签发仍可用。 |
 | `VANBLOG_CADDY_LOG_LEVEL` | 否         | `warn`              | Caddy 日志级别：`debug` / `info` / `warn` / `error`。                  |
 | `VANBLOG_DATA_DIR`        | 否         | `/pb_data`          | PocketBase 数据目录（SQLite + 上传文件）。                             |
-| `VANBLOG_DEFAULT_THEME`   | 否         | `vanblog`           | 首次启动的默认主题（旗舰主题名）。                                     |
+| `VANBLOG_DEFAULT_THEME`   | 否         | `vanblog`           | 直接启动 Node theme-host 时的默认回退主题。Docker 镜像内由构建参数 `VANBLOG_ACTIVE_THEME` 写入 `/build/.default-theme` 并在入口覆盖；数据库已有 `site.activeTheme` 时始终以持久化配置为准。 |
 | `VANBLOG_DEMO`            | 否         | （空）              | 设为 `1` 进入演示模式，封禁备份、迁移、路由、重启等危险接口。只给公开 Demo 站用，见 [demo.md](../guide/demo.md)。 |
 
 ### 主题 / Pack

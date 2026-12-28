@@ -77,6 +77,7 @@ try {
 // Step 2.5: Write pi models.json with Zen as OpenAI-compatible custom provider.
 // Zero-config: no login, no API key — just baseUrl + dummy apiKey.
 const PI_MODELS = join(PI_GLOBAL_DIR, "models.json");
+const PI_PROXY_PORT = parseInt(process.env.VANBLOG_PI_PROXY_PORT || "4330", 10) || 4330;
 const modelId = resolvedModel.replace(/^opencode\/zen\//, "").replace(/^zen\//, "");
 try {
   mkdirSync(PI_GLOBAL_DIR, { recursive: true }); // ensure dir exists before writing models.json
@@ -84,7 +85,7 @@ try {
     providers: {
       zen: {
         api: "openai-completions",
-        baseUrl: "http://127.0.0.1:4330/zen/v1",
+        baseUrl: `http://127.0.0.1:${PI_PROXY_PORT}/zen/v1`,
         apiKey: "sk-noop",
         models: [{ id: modelId }]
       }
