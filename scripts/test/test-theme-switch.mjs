@@ -84,60 +84,68 @@ async function main() {
     }
   });
 
-  // 4. Switch theme via PB API
+  // 4. Switch theme via PB API (recording original theme to restore in finally)
   let siteId = null;
-  await check('Switch to base theme via PB API', async () => {
-    // Find site record
-    const r = await fetch(`${PB_URL}/api/collections/site/records?perPage=1`);
-    const j = await r.json();
-    if (!j.items || j.items.length === 0) throw new Error('no site record found');
-    siteId = j.items[0].id;
-
-    // Update activeTheme
-    const updateR = await fetch(`${PB_URL}/api/collections/site/records/${siteId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ activeTheme: 'base' }),
-    });
-    if (!updateR.ok) throw new Error(`PB update failed: ${updateR.status}`);
-  });
-
-  // 5. Wait for theme host to poll and switch (poll with timeout)
-  console.log('\n  ⏳ Waiting for theme host to detect theme change...\n');
-  await check('Theme Host switched to base theme', async () => {
-    const deadline = Date.now() + 15000;
-    while (Date.now() < deadline) {
-      const r = await fetch(`${BASE}/__theme_host_health`);
-      const j = await r.json();
-      if (j.activeTheme === 'base') return;
-      await new Promise(r => setTimeout(r, 500));
-    }
-    throw new Error('timed out waiting for theme switch to base');
-  });
-
-  // 7. Switch back to default (only if siteId was captured)
-  if (siteId) {
-    await check('Switch back to vanblog theme via PB API', async () => {
-      const r = await fetch(`${PB_URL}/api/collections/site/records/${siteId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ activeTheme: 'vanblog' }),
+  let originalTheme = 'vanblog';
+  let switched = false;
+  try {
+    await check('Switch to base theme via PB API', async () => {
+      // Find site record
+      const r = await fetch(`${PB_URL}/api/collections/site/records?perPage=1`, {
+        headers: pbHeaders(),
       });
-      if (!r.ok) throw new Error(`PB update failed: ${r.status}`);
-    });
-  }
-
-  console.log('\n  ⏳ Waiting for theme host to revert...\n');
-  await check('Theme Host reverted to vanblog theme', async () => {
-    const deadline = Date.now() + 15000;
-    while (Date.now() < deadline) {
-      const r = await fetch(`${BASE}/__theme_host_health`);
       const j = await r.json();
-      if (j.activeTheme === 'vanblog') return;
-      await new Promise(r => setTimeout(r, 500));
+      if (!j.items || j.items.length === 0) throw new Error('no site record found');
+      siteId = j.items[0].id;
+      originalTheme = j.items[0].activeTheme || 'vanblog';
+
+      // Update activeTheme
+      const updateR = await fetch(`${PB_URL}/api/collections/site/records/${siteId}`, {
+        method: 'PATCH',
+        headers: pbHeaders(),
+        body: JSON.stringify({ activeTheme: 'base' }),
+      });
+      if (!updateR.ok) throw new Error(`PB update failed: ${updateR.status}`);
+      switched = true;
+    });
+
+    // 5. Wait for theme host to poll and switch (poll with timeout)
+    console.log('\n  ⏳ Waiting for theme host to detect theme change...\n');
+    await check('Theme Host switched to base theme', async () => {
+      const deadline = Date.now() + 15000;
+      while (Date.now() < deadline) {
+        const r = await fetch(`${BASE}/__theme_host_health`);
+        const j = await r.json();
+        if (j.activeTheme === 'base') return;
+        await new Promise(r => setTimeout(r, 500));
+      }
+      throw new Error('timed out waiting for theme switch to base');
+    });
+  } finally {
+    // 7. Restore original theme whenever we mutated siteId
+    if (siteId && switched) {
+      await check(`Restore original theme (${originalTheme}) via PB API`, async () => {
+        const r = await fetch(`${PB_URL}/api/collections/site/records/${siteId}`, {
+          method: 'PATCH',
+          headers: pbHeaders(),
+          body: JSON.stringify({ activeTheme: originalTheme }),
+        });
+        if (!r.ok) throw new Error(`PB update failed: ${r.status}`);
+      });
+
+      console.log('\n  ⏳ Waiting for theme host to revert...\n');
+      await check(`Theme Host reverted to ${originalTheme} theme`, async () => {
+        const deadline = Date.now() + 15000;
+        while (Date.now() < deadline) {
+          const r = await fetch(`${BASE}/__theme_host_health`);
+          const j = await r.json();
+          if (j.activeTheme === originalTheme) return;
+          await new Promise(r => setTimeout(r, 500));
+        }
+        throw new Error(`timed out waiting for theme switch to ${originalTheme}`);
+      });
     }
-    throw new Error('timed out waiting for theme switch to vanblog');
-  });
+  }
 
   // Already verified above in the polling loop
 

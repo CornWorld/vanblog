@@ -112,6 +112,7 @@ fi
 
 # === Step 1: Clean up ===
 header "Step 1/7: Stop & remove old container + data"
+stop_container "$CONTAINER_NAME"
 clean_data_dir "$VOLUME_SUFFIX"; phase_done cleanup
 
 # === Step 2: Build dev image ===

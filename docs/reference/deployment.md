@@ -16,7 +16,7 @@ chmod +x vanblog.sh
 
 脚本会引导你输入邮箱、端口,自动生成 `docker-compose.yml` 并启动。后续管理(重启、备份、更新)都通过同一个脚本。完整命令列表见 `./vanblog.sh help`。
 
-> **可选依赖 gum**:脚本检测到 [Charm gum](https://github.com/charmbracelet/gum) 会启用 TUI 模式(箭头选择 / 输入框 / 进度 spinner),否则自动 fallback 到 `read` 模式。安装:
+> **交互依赖 gum**：交互模式依赖 [Charm gum](https://github.com/charmbracelet/gum)，脚本未检测到时会自动下载安装（离线环境或下载失败会退出，请提前预装；非交互管道输入才会走内置 `read`）。手动安装：
 >
 > - macOS: `brew install gum`
 > - Linux: 参考 [gum README](https://github.com/charmbracelet/gum#installation)
@@ -37,7 +37,7 @@ chmod +x vanblog.sh
 }
 ```
 
-- 修改后无需重启容器 —— vanblog 的 site 更新 hook 会自动同步到 pb settings,后续上传立即走 S3。
+- 修改 `site_secrets` 后需触发一次 `site` 记录更新（例如在后台「站点配置」点一次保存）或重启容器，使 Go 层将最新 S3 配置同步到 PB settings；同步完成后后续上传即走 S3。
 - 兼容 S3 协议的任何后端:AWS S3、Cloudflare R2、阿里云 OSS、腾讯 COS、MinIO 等(MinIO/OSS/COS 请设 `forcePathStyle: true`)。
 - **安全提示**:`secret` 在 pb_data SQLite 中明文存储。生产环境建议对存放 `/pb_data` 的磁盘做块设备加密（如 LUKS）。
 

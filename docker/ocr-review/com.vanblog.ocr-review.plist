@@ -3,8 +3,8 @@
   "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   Server deployment example (macOS launchd).
-  For Linux, use systemd timer or cron:
-    0 */6 * * * docker run --rm -v /path/to/repo:/workspace:rw -v /path/to/ocr-config:/root/.opencodereview:rw ocr-review:latest
+  For Linux, use a systemd timer or cron to invoke docker run with the same
+  ProgramArguments below (avoiding double-hyphens inside XML comments).
 -->
 <plist version="1.0">
 <dict>

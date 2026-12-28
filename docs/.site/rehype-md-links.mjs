@@ -39,9 +39,11 @@ export default function rehypeMdLinks() {
     visit(tree, 'element', (node) => {
       if (node.tagName !== 'a') return;
       const href = node.properties?.href;
-      if (typeof href !== 'string' || !href.endsWith('.md')) return;
-      const hash = href.includes('#') ? `#${href.split('#')[1]}` : '';
-      const path = href.split('#')[0];
+      if (typeof href !== 'string' || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(href)) return;
+      const hashIdx = href.indexOf('#');
+      const path = hashIdx >= 0 ? href.slice(0, hashIdx) : href;
+      const hash = hashIdx >= 0 ? href.slice(hashIdx) : '';
+      if (!path.endsWith('.md')) return;
       // 按当前页路由解析目标(GitHub 语义 = 相对 docs/ 内文件位置)
       const target = new URL(path, `https://x.invalid${baseRoute}`).pathname
         .replace(/^\//, '')

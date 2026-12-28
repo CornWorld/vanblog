@@ -175,9 +175,12 @@ function parseArxivXml(xml) {
   return entries;
 }
 
-async function fetchArxivBatch(start) {
-  const cat = ARXIV_CATS[Math.floor(start / 100) % ARXIV_CATS.length];
-  const url = `https://export.arxiv.org/api/query?search_query=cat:${cat}&start=${start % 100}&max_results=50&sortBy=submittedDate&sortOrder=descending`;
+async function fetchArxivBatch(page) {
+  const PAGE_SIZE = 50;
+  const PAGES_PER_CAT = 4; // up to 200 items per category before rotating
+  const cat = ARXIV_CATS[Math.floor(page / PAGES_PER_CAT) % ARXIV_CATS.length];
+  const offset = (page % PAGES_PER_CAT) * PAGE_SIZE;
+  const url = `https://export.arxiv.org/api/query?search_query=cat:${cat}&start=${offset}&max_results=${PAGE_SIZE}&sortBy=submittedDate&sortOrder=descending`;
   const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
   if (!res.ok) throw new Error(`arXiv ${res.status}`);
   return parseArxivXml(await res.text());
@@ -210,7 +213,10 @@ async function collect(fetcher, want, label, out) {
   let page = 0;
   let got = 0;
   let failures = 0;
-  while (got < want && failures < 5) {
+  let emptyPages = 0;
+  const seenIds = new Set(out.map((item) => item.id).filter(Boolean));
+  const maxPages = Math.max(20, Math.ceil(want / 5) + 10);
+  while (got < want && failures < 5 && emptyPages < 5 && page < maxPages) {
     let items;
     try {
       items = await fetcher(page);
@@ -220,11 +226,16 @@ async function collect(fetcher, want, label, out) {
       await sleep(2000);
       continue;
     }
+    let addedThisPage = 0;
     for (const it of items) {
       if (got >= want) break;
+      if (it.id && seenIds.has(it.id)) continue;
+      if (it.id) seenIds.add(it.id);
       out.push(it);
       got++;
+      addedThisPage++;
     }
+    emptyPages = addedThisPage === 0 ? emptyPages + 1 : 0;
     page++;
     await sleep(400); // be polite to public APIs
   }

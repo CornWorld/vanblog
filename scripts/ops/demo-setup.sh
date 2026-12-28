@@ -127,6 +127,7 @@ BENCH_DIR="${VANBLOG_DEMO_BENCH_DIR:-$SCRIPT_DIR/../../bench}"
 CORPUS_CACHE="${VANBLOG_DEMO_CORPUS_CACHE:-$DEMO_HOME/corpus.jsonl}"
 
 info "抓取语料(fetch-corpus --replay)…"
+vex rm -rf /tmp/bench
 docker cp "$BENCH_DIR" "$VANBLOG_CONTAINER:/tmp/bench" >/dev/null || { err "bench 脚本拷入容器失败"; exit 1; }
 CORPUS_SRC="fresh"
 if vex sh -c 'node /tmp/bench/fetch-corpus.mjs --replay > /tmp/bench/corpus.jsonl'; then
@@ -177,15 +178,26 @@ import json, sys, urllib.request
 pb, host, token = sys.argv[1], sys.argv[2], sys.argv[3]
 def get(u):
     req = urllib.request.Request(u)
+    req.add_header('Authorization', 'Bearer ' + token)
     req.add_header('Host', host)
     return json.load(urllib.request.urlopen(req))
+def list_all(col, extra=''):
+    items, page = [], 1
+    while True:
+        sep = '&' if extra else ''
+        data = get(f'{pb}/api/collections/{col}/records?page={page}&perPage=200{sep}{extra}')
+        items.extend(data.get('items') or [])
+        if page >= int(data.get('totalPages') or 1):
+            break
+        page += 1
+    return items
 def delete(u):
     req = urllib.request.Request(u, method='DELETE')
     req.add_header('Authorization', 'Bearer ' + token)
     req.add_header('Host', host)
     return urllib.request.urlopen(req).status
-tags = get(pb + '/api/collections/tags/records?perPage=200')['items']
-posts = get(pb + '/api/collections/posts/records?perPage=200&fields=id,tags')['items']
+tags = list_all('tags')
+posts = list_all('posts', 'fields=id,tags')
 used = {t for p in posts for t in (p.get('tags') or [])}
 removed = 0
 for t in tags:

@@ -44,7 +44,7 @@ title: API
 ```ts
 import { createVanblogClient } from "@vanblog/sdk";
 const client = createVanblogClient({ url: process.env.PB_URL });
-await client.pb.collection("users").authWithPassword(email, password);
+await client.collection("users").authWithPassword(email, password);
 ```
 
 > 详细 API 形状见 `sdk/src/` 的公开签名（内部模块，尽量稳定，非对外 semver 契约）。

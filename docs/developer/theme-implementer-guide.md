@@ -485,7 +485,8 @@ node scripts/check/override-check.mjs themes/my-theme app/src
 #       丢了 base 的 prop，会额外标注 S0 contract drift（即 §5 的 S1）
 
 # 3. 根据报告修复（通常只需要改几个 class 名）
-# 4. dev 预览 + build 验证
+# 4. 切回目标主题目录做 dev 预览 + build 验证（仓库根 pnpm dev/build 只跑管理后台）
+cd themes/my-theme
 pnpm dev
 pnpm build
 ```
@@ -682,10 +683,12 @@ docker build \
 已运行站点（容器）里安装/管理主题走 **`vanblog.sh pack theme`**（并入 pack CLI，写持久卷）：
 
 ```bash
-./vanblog.sh pack theme list                        # 内置[builtin] + 用户[user] 合并视图
-./vanblog.sh pack theme install ./my-theme-dist     # 安装预构建 theme（目录）
-./vanblog.sh pack theme install ./my-theme.zip      # 或 zip（支持外层包装文件夹）
-./vanblog.sh pack theme remove my-theme             # 删除用户主题（拒绝删内置/活动主题）
+./vanblog.sh pack theme list                          # 内置[builtin] + 用户[user] 合并视图
+# 先把含 theme.json + dist/ 的打包目录或 zip 复制/挂载进容器，再传容器内绝对路径：
+docker cp ./my-theme-bundle vanblog:/tmp/my-theme-bundle
+./vanblog.sh pack theme install /tmp/my-theme-bundle  # 安装预构建 theme（目录）
+./vanblog.sh pack theme install /tmp/my-theme.zip     # 或 zip（支持外层包装文件夹）
+./vanblog.sh pack theme remove my-theme               # 删除用户主题（拒绝删内置/活动主题）
 ```
 
 - **输入必须是预构建 dist**（含 `theme.json` + `dist/server/entry.mjs` + `dist/client/`）——`pnpm build` 后即满足；不做容器内 build。
@@ -704,7 +707,7 @@ pnpm check    # astro check
 pnpm build    # 必须成功，产物在 dist/
 ```
 
-产物 `dist/` 可以直接拿去 §10.4 的 `pack theme install`。
+把同级 `theme.json` 与 `dist/` 一起打包后，即可交给 §10.4 的 `pack theme install`。
 
 ---
 
@@ -759,7 +762,8 @@ pnpm build    # 必须成功，产物在 dist/
 
 ### Q: theme 能加自己的 API 端点吗？
 
-**对外暴露不了**。Caddy 把 `/api/*`（含 `/feed.xml`、`/atom.xml`、`/sitemap.xml`）全部转给 PocketBase，主题 `src/pages/api/` 下的路由从外面访问不到。唯一在用的是 `/api/revalidate`：内容变更后 Go 层直连 Astro 进程调用，照 base 的样子保留 `src/pages/api/revalidate.ts`（§7.1）。需要新端点就去主仓库加，或写成 Pack 的 PocketBase hook。
+- **根路径 `/api/*` 不能**：Caddy 把根 `/api/*`（含 `/feed.xml`、`/atom.xml`、`/sitemap.xml`）全部转给 PocketBase，主题 `src/pages/api/` 不会挂到站点根 `/api/*`（`/api/revalidate` 仅由 Go 层在容器内直连 Astro 进程调用，照 base 保留 `src/pages/api/revalidate.ts` 即可）。
+- **主题挂载前缀 `/themes/<name>/api/*` 可以**：Caddy 与 theme-host 会把该前缀转发给对应主题的 Astro SSR（例如 `themes/vanblog/src/pages/api/unlock.ts` 经 `/themes/vanblog/api/unlock` 供客户端调用，详见 [theme-host-design.md](../internal/theme-host-design.md)）。需要全站公共 API 仍建议写在主仓库 Go 层或 Pack 的 PocketBase hook 中。
 
 ### Q: theme 能改 admin 页面吗？
 

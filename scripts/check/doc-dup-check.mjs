@@ -138,42 +138,69 @@ docs.forEach((d, fi) => {
 // 跨文件重复块检测
 // 对每对 (fileA, fileB), 找出 A 中连续句子,这些句子在 B 里有 shingle 命中。
 const blocks = []; // {aFile, bFile, aFrom, aTo, chars, sents}
+// Track deduplicated sentence indices per file on BOTH sides (A and B) so
+// file ratios are symmetric, order-independent, and bounded to [0, 1].
+const fileDupSentIdx = new Map(docs.map((d) => [d.rel, new Set()]));
 for (let a = 0; a < docs.length; a++) {
   for (let b = a + 1; b < docs.length; b++) {
     const A = docs[a],
       B = docs[b];
-    // B 的 shingle 集合 (用于快速查命中)
     const bShingles = new Set();
-    B.sents.forEach((s, si) => {
+    B.sents.forEach((s) => {
       if (s.hidden) return;
       for (const sh of shingles(tokenize(s.text))) bShingles.add(sh);
     });
-    // A 的每个句子是否与 B 有命中
-    const hit = A.sents.map((s, si) => {
+    const aShingles = new Set();
+    A.sents.forEach((s) => {
+      if (s.hidden) return;
+      for (const sh of shingles(tokenize(s.text))) aShingles.add(sh);
+    });
+
+    const hitA = A.sents.map((s) => {
       if (s.hidden) return false;
       return shingles(tokenize(s.text)).some((sh) => bShingles.has(sh));
     });
+    const hitB = B.sents.map((s) => {
+      if (s.hidden) return false;
+      return shingles(tokenize(s.text)).some((sh) => aShingles.has(sh));
+    });
+
+    // Mark matched runs on B for symmetric per-file ratio union
+    let bi = 0;
+    while (bi < B.sents.length) {
+      if (!hitB[bi]) { bi++; continue; }
+      let bj = bi;
+      while (bj < B.sents.length && hitB[bj]) bj++;
+      if (bj - bi >= MIN_BLOCK_SENTENCES) {
+        const setB = fileDupSentIdx.get(B.rel);
+        for (let k = bi; k < bj; k++) setB.add(k);
+      }
+      bi = bj;
+    }
+
     // 找连续命中段
     let i = 0;
     while (i < A.sents.length) {
-      if (!hit[i]) {
+      if (!hitA[i]) {
         i++;
         continue;
       }
       let j = i;
-      while (j < A.sents.length && hit[j]) j++;
+      while (j < A.sents.length && hitA[j]) j++;
       if (j - i >= MIN_BLOCK_SENTENCES) {
+        const setA = fileDupSentIdx.get(A.rel);
+        for (let k = i; k < j; k++) setA.add(k);
+        const chars = A.sents.slice(i, j).reduce((n, s) => n + s.text.length, 0);
         const text = A.sents
           .slice(i, j)
           .map((s) => s.text)
           .join(" ");
-        // 去重: 同一 A/B 的重复段合并（A 里连续 j-i 句本身就是一块）
         blocks.push({
           aFile: A.rel,
           bFile: B.rel,
           aFrom: i,
           aTo: j - 1,
-          chars: text.length,
+          chars,
           sents: j - i,
           text: text.slice(0, 140),
         });
@@ -183,22 +210,23 @@ for (let a = 0; a < docs.length; a++) {
   }
 }
 
-// 每文件重复率: 该文件作为 A 参与的所有 block 的 chars 并集 / 总字数
-const fileDupChars = new Map();
-for (const blk of blocks) {
-  fileDupChars.set(blk.aFile, (fileDupChars.get(blk.aFile) || 0) + blk.chars);
-}
-const fileRatios = docs.map((d) => ({
-  file: d.rel,
-  ratio: d.totalChars ? (fileDupChars.get(d.rel) || 0) / d.totalChars : 0,
-  dupChars: fileDupChars.get(d.rel) || 0,
-  totalChars: d.totalChars,
-}));
+// 每文件重复率: 双方命中句子索引并集的字符数 / 同口径总字数（永不超过 100% 且与文件序无关）
+const fileRatios = docs.map((d) => {
+  const dupSet = fileDupSentIdx.get(d.rel);
+  let dupChars = 0;
+  for (const idx of dupSet) dupChars += d.sents[idx].text.length;
+  return {
+    file: d.rel,
+    ratio: d.totalChars ? Math.min(1, dupChars / d.totalChars) : 0,
+    dupChars,
+    totalChars: d.totalChars,
+  };
+});
 
-// 全局重复率: 所有 block chars 之和（近似） / 总字数
+// 全局重复率: 所有文件去重后命中字符之和 / 总字数
 const totalChars = docs.reduce((n, d) => n + d.totalChars, 0);
-const dupCharsTotal = blocks.reduce((n, b) => n + b.chars, 0);
-const globalRatio = totalChars ? dupCharsTotal / totalChars : 0;
+const dupCharsTotal = fileRatios.reduce((n, r) => n + r.dupChars, 0);
+const globalRatio = totalChars ? Math.min(1, dupCharsTotal / totalChars) : 0;
 
 // ---------- Schema 事实抽取（只关注顶层 model schema） ----------
 const SCHEMA_DIR = join(projectRoot, "sdk/src/models");
@@ -315,11 +343,11 @@ const imageConflicts = [];
 
 for (const d of docs) {
   const raw = readFileSync(d.file, "utf8");
-  // 环境变量默认值
+  // 环境变量默认值（包含端口号等纯数字默认值，且仅跨文件出现不同值才计入 S0 冲突）
   for (const m of raw.matchAll(ENV_DEFAULT_RE)) {
     const name = m[0].match(/VANBLOG_[A-Z_0-9]+/)[0];
     const val = m[1];
-    if (/^(1|true|false|\$\{?\w|admin@example|warn|error|info|debug|localhost|\/)/.test(val)) {
+    if (/^(?:\d+|true|false|\$\{?\w|admin@example|warn|error|info|debug|localhost|\/)/.test(val)) {
       if (!envVals.has(name)) envVals.set(name, new Map());
       const byVal = envVals.get(name);
       if (!byVal.has(val)) byVal.set(val, new Set());
@@ -335,10 +363,14 @@ for (const d of docs) {
 }
 for (const [name, byVal] of envVals) {
   if (byVal.size > 1) {
-    envConflicts.push({
-      env: name,
-      values: [...byVal.entries()].map(([v, f]) => ({ value: v, files: [...f] })),
-    });
+    // 只有至少涉及两个不同文件才视为跨文档冲突（同文件内列举多个示例值不误报）
+    const distinctFiles = new Set([...byVal.values()].flatMap((s) => [...s]));
+    if (distinctFiles.size > 1) {
+      envConflicts.push({
+        env: name,
+        values: [...byVal.entries()].map(([v, f]) => ({ value: v, files: [...f] })),
+      });
+    }
   }
 }
 

@@ -32,12 +32,12 @@ For the environment, source `. /etc/vanblog/agent.env`. Authentication follows `
 
 ## Schema Verification
 
-When creating or editing a schema-shaped payload (`site`, `pack.json`, theme config, or SDK model data):
+When creating or editing a core PB record payload (`site`, `posts`, `categories`, `tags`, `media`, etc., registered in `sdk/src/models/index.ts`):
 
 1. Treat `sdk/src/models/` as the authority. Do not invent field names or enum values.
-2. Before sending a payload to PB, preflight it through the agent validation endpoint (dev container only — prod does not register agent routes). It is admin-only: authenticate as `AGENTS.md` §环境 describes, then send the payload as the JSON body of `POST $PB_URL/api/vanblog/agent/validate`.
+2. Before sending a payload to PB, preflight it through the agent validation endpoint (dev container only — prod does not register agent routes). It is admin-only: authenticate as `AGENTS.md` §环境 describes, then send a wrapped JSON body `{"schemaName": "<model>", "payload": { ... }}` (for example `{"schemaName": "site", "payload": { ... }}`) to `POST $PB_URL/api/vanblog/agent/validate`.
 3. If the response contains `"valid":false`, fix every item in `issues` and validate again. Do not ignore an issue or save the invalid payload.
-4. PB record saves still perform the final runtime validation. The endpoint is a preflight check, not a replacement for the runtime guard.
+4. PB record saves still perform the final runtime validation. The endpoint is a preflight check, not a replacement for the runtime guard. Note: `pack.json` and theme settings are not registered in `CoreProgram` — validate them with `vanblog pack validate <dir>` and `PUT /api/vanblog/theme-settings/<theme>` instead.
 
 Do not run this check for ordinary Markdown, CSS, or source-code edits unless the change contains a schema-shaped JSON object.
 

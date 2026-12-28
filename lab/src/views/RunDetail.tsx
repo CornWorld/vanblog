@@ -51,19 +51,29 @@ export function RunDetail({ id }: { id: string }) {
     generateInsights(sessionMetrics(), score())
   );
 
-  const list = (arr: string[] | undefined, cls: string) =>
+  const list = (
+    arr: Array<string | { check: string; reason?: string }> | undefined,
+    cls: string
+  ) =>
     arr && arr.length ? (
       <ul class="text-sm mt-1 space-y-1">
         <For each={arr}>
-          {(x) => (
-            <li>
-              <span class={"badge badge-sm mr-2 " + cls}>✓</span>
-              {esc(x)}
-              {getCheckDesc(x) && (
-                <span class="text-xs opacity-50 ml-2">{getCheckDesc(x)}</span>
-              )}
-            </li>
-          )}
+          {(entry) => {
+            const name = typeof entry === "string" ? entry : entry.check;
+            const reason = typeof entry === "string" ? undefined : entry.reason;
+            return (
+              <li>
+                <span class={"badge badge-sm mr-2 " + cls}>✓</span>
+                {esc(name)}
+                {reason && (
+                  <span class="text-xs opacity-70 ml-2">({esc(reason)})</span>
+                )}
+                {getCheckDesc(name) && (
+                  <span class="text-xs opacity-50 ml-2">{getCheckDesc(name)}</span>
+                )}
+              </li>
+            );
+          }}
         </For>
       </ul>
     ) : (

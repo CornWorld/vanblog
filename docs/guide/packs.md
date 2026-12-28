@@ -18,13 +18,12 @@ title: Pack 使用
 
 内置 Pack（bookmarks / moments / online / live2d-companion）随镜像提供，**后台或前端路由即用**（如收藏页 `/p/bookmarks`）。
 
-要安装自定义 Pack：
-
+- **复制内置 Pack 做本地覆盖**：
 ```bash
-# 把 Pack 目录/zip 放进持久卷后执行预检
+./vanblog.sh pack add <builtin-name>   # 从内置源复制到本地覆盖目录
 ./vanblog.sh pack plan
-./vanblog.sh pack add <name>    # 添加本地覆盖
 ```
+- **部署自定义第三方 Pack**：将包含 `pack.json` 的 Pack 目录直接放到 `VANBLOG_PACKS_DIR` 挂载卷中，按需用 `vanblog pack build <dir>` 构建 `schema.ts` 后执行 `./vanblog.sh pack plan` 预检；若包含 `hooks/` 或 `migrations/`，重启容器生效。
 
 > 主题类 Pack（`themes/*`）用 `./vanblog.sh pack theme install <dir|zip>` 安装到持久卷。见 [主题](../reference/themes.md)。
 

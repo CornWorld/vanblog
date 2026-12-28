@@ -81,8 +81,8 @@ SDK 只负责**数据契约**：`commentsProvider` 枚举 + `commentsConfig` 的
 真正的评论渲染在 **theme 层**。`themes/vanblog/src/lib/layoutProps.ts` 的 `getPostCardLayoutProps` 按 `site.commentsProvider` 算出开关、按 `commentsConfig.server` 算出地址，交给 vendor 的 `PostCard`，由 `CommentArtalk.tsx` 同源加载 `{server}/dist/Artalk.{js,css}` 并 `Artalk.init(...)`。
 
 - `disabled` → 不渲染
-- `artalk` → 同源加载并初始化，是唯一有渲染实现的 provider
-- `external` → **主题侧没有渲染实现**：schema 和后台都接受它，但没有组件读取 `commentsConfig.customScript`，选了也出不来评论框
+- `artalk` → 同源加载并初始化
+- `external` → 默认 `vanblog` 主题已通过 `ExternalComments` 组件在文章页、关于页与友链页读取并渲染非空 `commentsConfig.customScript`（`base` 等极简主题按需自行接入）
 
 这是正确的边界：**SDK 管数据契约，theme 管渲染**。评论能力属于 theme 的呈现层，不应该下沉进 SDK。
 
@@ -102,10 +102,10 @@ SDK 只负责**数据契约**：`commentsProvider` 枚举 + `commentsConfig` 的
 - 渲染：同源加载 Artalk 前端资源 + `Artalk.init`
 - 部署：内置 sidecar 或 compose 多容器，见 [`comments-artalk.md`](../guide/comments-artalk.md)
 
-### 3.3 `external` —— 任意第三方评论系统（配置可写，渲染未实现）
+### 3.3 `external` —— 任意第三方评论系统
 
-- 配置：`{ customScript: string }`
-- schema 和后台都接受这个 provider，但主题侧没有读取 `commentsConfig.customScript` 的渲染点（见 §2.3）
+- 配置：`{ customScript: string }`（非空时生效）
+- 渲染：默认 `vanblog` 主题在文章页、关于页、友链页挂载 `ExternalComments` 执行 `commentsConfig.customScript`（与 `artalk` 外置独立 Artalk 服务不同，后者仍走 `artalk` provider）
 - 注意：`commentsConfig.customScript` 与 `site.customScript`（全局 JS 注入，`BaseLayout.astro`）是**两个独立字段**
 
 ---

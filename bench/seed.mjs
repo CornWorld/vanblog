@@ -61,24 +61,33 @@ async function apiS(path, method = "GET", body) {
 
 async function wipe() {
   for (const col of ["posts", "revisions", "tags", "categories"]) {
-    let page = 1;
-    let total = Infinity;
     let deleted = 0;
-    while (deleted < total) {
-      const r = await api(`/api/collections/${col}/records?page=${page}&perPage=200`);
-      if (r.status !== 200) { console.error(`${col}: list ${r.status}`); break; }
-      total = r.json.totalItems ?? 0;
+    while (true) {
+      const r = await api(`/api/collections/${col}/records?page=1&perPage=200`);
+      if (r.status !== 200) {
+        throw new Error(`${col}: list failed with HTTP ${r.status}`);
+      }
       const items = r.json.items ?? [];
       if (items.length === 0) break;
-      // batch delete
       const ids = items.map((i) => i.id);
+      let roundDeleted = 0;
       const dr = await api(`/api/collections/${col}/records/batch`, "DELETE", ids.map((id) => ({ id })));
-      if (dr.status >= 400) {
-        // fallback: one by one
-        for (const id of ids) await api(`/api/collections/${col}/records/${id}`, "DELETE");
+      if (dr.status < 400) {
+        roundDeleted = ids.length;
+      } else {
+        // fallback: one by one, counting only successful deletes
+        for (const id of ids) {
+          const one = await api(`/api/collections/${col}/records/${id}`, "DELETE");
+          if (one.status < 400 || one.status === 404) {
+            roundDeleted++;
+          }
+        }
       }
-      deleted += ids.length;
-      process.stdout.write(`\r  ${col}: deleted ${deleted}/${total}    `);
+      if (roundDeleted === 0) {
+        throw new Error(`${col}: failed to delete remaining ${r.json.totalItems ?? items.length} records`);
+      }
+      deleted += roundDeleted;
+      process.stdout.write(`\r  ${col}: deleted ${deleted}    `);
     }
     console.log(`\r  ${col}: cleared (${deleted})            `);
   }

@@ -69,7 +69,8 @@ function toLegacyArticle(r) {
     catelog: r.expand?.category?.name ?? "",
     tags: (r.expand?.tags ?? []).map((t) => t.name),
     top: r.top ?? 0,
-    private: Boolean(r.private) || Boolean(r.password),
+    private: Boolean(r.private) || Boolean(r.hasPassword) || Boolean(r.password),
+    viewCount: Number(r.viewCount ?? 0),
     author: r.expand?.author?.name || r.author || "",
     copyright: r.copyright ?? "",
     // 原版正常数据 pathname 无前导 /;PB 种子带 /,剥掉以免 /post//xxx 双斜杠
@@ -287,15 +288,31 @@ const server = createServer(async (req, res) => {
         return main(res, { statusCode: 404, data: null });
       }
       if (req.method === "POST") {
-        // 密码取文:错误密码 → data:null(原版客户端以 !data 判失败)
+        // 密码取文:委托 Go 服务端真实解锁端点（匿名读取按 I2 不返回 password/content）
         let body = "";
         for await (const chunk of req) body += chunk;
         let password = "";
         try { password = JSON.parse(body).password ?? ""; } catch {}
-        if (!raw.password || raw.password !== password) {
+        const unlockRes = await fetch(
+          `${PB}/api/vanblog/posts/${encodeURIComponent(posts[idx].id)}/unlock`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ password }),
+          }
+        );
+        if (!unlockRes.ok) {
           return main(res, { statusCode: 401, data: null });
         }
-        return main(res, { statusCode: 200, data: posts[idx] });
+        const unlocked = await unlockRes.json();
+        return main(res, {
+          statusCode: 200,
+          data: {
+            ...posts[idx],
+            content: unlocked?.content ?? posts[idx].content,
+            private: false,
+          },
+        });
       }
       const article = posts[idx];
       const pre = posts.slice(idx + 1).find((a) => !a.private) ?? null;

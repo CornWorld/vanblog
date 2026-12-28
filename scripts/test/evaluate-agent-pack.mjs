@@ -684,14 +684,14 @@ function generateReport(args, staticChecks, runtimeChecks) {
   const failed = staticChecks.failed.length + runtimeChecks.failed.length;
   const skipped = staticChecks.skipped.length + runtimeChecks.blocked.length;
 
-  // Determine status
+  // Determine status: known failures must never be masked as "blocked"
   let status = "passed";
   if (staticChecks.findings?.incomplete) {
     status = "incomplete";
-  } else if (runtimeChecks.blocked.length > 0 && runtimeChecks.failed.length === 0) {
-    status = "blocked";
   } else if (failed > 0) {
     status = "failed";
+  } else if (runtimeChecks.blocked.length > 0) {
+    status = "blocked";
   }
 
   const score = {
