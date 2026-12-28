@@ -13,13 +13,14 @@ export default function (props: {
 }) {
   const [show, setShow] = useState(false);
   // SEAM: ThemeContext → html.dark + 平台 darkmodechange 事件桥(与 CommentArtalk 同法)。
-  const [theme, setTheme] = useState(
-    typeof document !== "undefined" && document.documentElement.classList.contains("dark") ? "dark" : "light"
-  );
+  // SSR 与客户端首帧统一 "light" 避免暗色下水合 #418；挂载后同步 html.dark，
+  // 并监听真正派发事件的 document.documentElement（非冒泡 CustomEvent）。
+  const [theme, setTheme] = useState("light");
   useEffect(() => {
     const onChange = () => setTheme(document.documentElement.classList.contains("dark") ? "dark" : "light");
-    document.addEventListener("darkmodechange", onChange);
-    return () => document.removeEventListener("darkmodechange", onChange);
+    onChange();
+    document.documentElement.addEventListener("darkmodechange", onChange);
+    return () => document.documentElement.removeEventListener("darkmodechange", onChange);
   }, []);
 
   const payUrl = useMemo(() => {
